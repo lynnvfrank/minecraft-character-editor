@@ -518,7 +518,7 @@ function updateCreator3DViewPlacement() {
   const slot = document.getElementById('creator-3d-preview-slot');
   if (!appEl || !wrapper || !slot) return;
   const mode = getEditMode();
-  const show3DInMainArea = mode === '3d' || mode === 'wardrobe' || mode === 'armor';
+  const show3DInMainArea = mode === '3d' || mode === 'wardrobe' || mode === 'style' || mode === 'armor';
   if (show3DInMainArea) {
     const ctx = app.get('scene');
     if (appEl.parentElement !== wrapper) {

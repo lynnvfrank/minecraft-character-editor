@@ -16,7 +16,7 @@ export type ModePanelConfig = {
 
 export const MODE_PANEL_HIDDEN_CLASS = 'creator-mode-panel-hidden';
 export const MODE_PANEL_CONFIGS: readonly ModePanelConfig[] = [
-  { id: 'creator-save-download-panel', modes: ['wardrobe', 'armor', '2d', '3d'], enterFrom: 'left', exitTo: 'left' },
+  { id: 'creator-save-download-panel', modes: ['wardrobe', 'style', 'armor', '2d', '3d'], enterFrom: 'left', exitTo: 'left' },
   { id: 'creator-wardrobe-parts-panel', modes: ['wardrobe'], enterFrom: 'left', exitTo: 'left' },
   { id: 'creator-arm-model-panel', modes: ['wardrobe', '2d', '3d'], enterFrom: 'left', exitTo: 'left' },
   { id: 'creator-upper-right-panels-root', modes: ['wardrobe'], enterFrom: 'right', exitTo: 'right' },
@@ -27,6 +27,7 @@ export const MODE_PANEL_CONFIGS: readonly ModePanelConfig[] = [
   { id: 'creator-right-panels-group', modes: ['2d', '3d'], enterFrom: 'right', exitTo: 'right' },
   { id: 'creator-3d-preview-slot', modes: ['2d'], enterFrom: 'left', exitTo: 'left' },
   { id: 'creator-top-center-panels', modes: ['wardrobe', '3d'], enterFrom: 'top', exitTo: 'top' },
+  { id: 'creator-style-panel', modes: ['style'], enterFrom: 'right', exitTo: 'right' },
   { id: 'creator-armor-panel', modes: ['armor'], enterFrom: 'left', exitTo: 'left' },
   { id: 'creator-armor-choices', modes: ['armor'], enterFrom: 'right', exitTo: 'right' },
 ];
@@ -35,7 +36,7 @@ export const MODE_PANEL_CONFIGS: readonly ModePanelConfig[] = [
 export const MODE_TRANSITION_MS = 360;
 
 /** Panels that change size when shown, so the 3D view needs a resize afterwards. */
-const RESIZE_ON_SHOW_IDS = new Set(['creator-3d-preview-slot', 'creator-right-panels-group', 'creator-upper-right-panels-root']);
+const RESIZE_ON_SHOW_IDS = new Set(['creator-3d-preview-slot', 'creator-right-panels-group', 'creator-upper-right-panels-root', 'creator-style-panel']);
 
 export type ModePanelPlan = {
   /** Visible before and not after: animate out, then hide. */

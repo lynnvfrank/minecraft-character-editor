@@ -130,7 +130,7 @@ export function unregisterWardrobeShortcuts(): void {
 }
 
 export type WardrobePartsPanelContext = {
-  getEditMode: () => 'wardrobe' | 'armor' | '2d' | '3d';
+  getEditMode: () => 'wardrobe' | 'style' | 'armor' | '2d' | '3d';
   getSelectedLayer: () => WardrobeLayerKey;
   setSelectedLayer: (layer: WardrobeLayerKey) => void;
 };

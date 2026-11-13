@@ -1,6 +1,6 @@
 /**
  * XState machine for application mode (route + creator submode).
- * Mirrors hash routing: home, creator (wardrobe|armor|3d|2d), preview, studio.
+ * Mirrors hash routing: home, creator (wardrobe|style|armor|3d|2d), preview, studio.
  */
 
 import { createMachine, createActor, fromCallback } from 'xstate';
@@ -62,6 +62,7 @@ export const appModeMachine = createMachine({
           },
           { target: 'creator.3d', guard: ({ event }) => event.editMode === '3d' },
           { target: 'creator.2d', guard: ({ event }) => event.editMode === '2d' },
+          { target: 'creator.style', guard: ({ event }) => event.editMode === 'style' },
           { target: 'creator.armor', guard: ({ event }) => event.editMode === 'armor' }
         ],
         GO_PREVIEW: 'preview',
@@ -81,6 +82,7 @@ export const appModeMachine = createMachine({
             SET_EDIT_MODE: [
               { target: '3d', guard: ({ event }) => event.editMode === '3d' },
               { target: '2d', guard: ({ event }) => event.editMode === '2d' },
+              { target: 'style', guard: ({ event }) => event.editMode === 'style' },
               { target: 'armor', guard: ({ event }) => event.editMode === 'armor' }
             ]
           }
@@ -93,6 +95,7 @@ export const appModeMachine = createMachine({
             SET_EDIT_MODE: [
               { target: 'wardrobe', guard: ({ event }) => event.editMode === 'wardrobe' },
               { target: '2d', guard: ({ event }) => event.editMode === '2d' },
+              { target: 'style', guard: ({ event }) => event.editMode === 'style' },
               { target: 'armor', guard: ({ event }) => event.editMode === 'armor' }
             ]
           }
@@ -105,6 +108,7 @@ export const appModeMachine = createMachine({
             SET_EDIT_MODE: [
               { target: 'wardrobe', guard: ({ event }) => event.editMode === 'wardrobe' },
               { target: '3d', guard: ({ event }) => event.editMode === '3d' },
+              { target: 'style', guard: ({ event }) => event.editMode === 'style' },
               { target: 'armor', guard: ({ event }) => event.editMode === 'armor' }
             ]
           }
@@ -117,7 +121,21 @@ export const appModeMachine = createMachine({
             SET_EDIT_MODE: [
               { target: 'wardrobe', guard: ({ event }) => event.editMode === 'wardrobe' },
               { target: '3d', guard: ({ event }) => event.editMode === '3d' },
-              { target: '2d', guard: ({ event }) => event.editMode === '2d' }
+              { target: '2d', guard: ({ event }) => event.editMode === '2d' },
+              { target: 'style', guard: ({ event }) => event.editMode === 'style' }
+            ]
+          }
+        },
+        style: {
+          entry: ({ event }) => {
+            if (event && 'routeInfo' in event && event.routeInfo) applyRouteFromEvent(event.routeInfo);
+          },
+          on: {
+            SET_EDIT_MODE: [
+              { target: 'wardrobe', guard: ({ event }) => event.editMode === 'wardrobe' },
+              { target: '3d', guard: ({ event }) => event.editMode === '3d' },
+              { target: '2d', guard: ({ event }) => event.editMode === '2d' },
+              { target: 'armor', guard: ({ event }) => event.editMode === 'armor' }
             ]
           }
         }
@@ -141,6 +159,7 @@ export const appModeMachine = createMachine({
           },
           { target: 'creator.3d', guard: ({ event }) => event.editMode === '3d' },
           { target: 'creator.2d', guard: ({ event }) => event.editMode === '2d' },
+          { target: 'creator.style', guard: ({ event }) => event.editMode === 'style' },
           { target: 'creator.armor', guard: ({ event }) => event.editMode === 'armor' }
         ],
         GO_STUDIO: 'studio'
@@ -161,6 +180,7 @@ export const appModeMachine = createMachine({
           },
           { target: 'creator.3d', guard: ({ event }) => event.editMode === '3d' },
           { target: 'creator.2d', guard: ({ event }) => event.editMode === '2d' },
+          { target: 'creator.style', guard: ({ event }) => event.editMode === 'style' },
           { target: 'creator.armor', guard: ({ event }) => event.editMode === 'armor' }
         ]
       }
