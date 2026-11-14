@@ -38,8 +38,10 @@ import {
   getStyleTargetColor,
   isStyleColorTargetActive,
   noteStyleUndoRedo,
+  onLockedLookChanged,
   onStyleTargetChanged,
   setStyleTargetColor,
+  styleWithLockedLook,
 } from './creator/stylePanel';
 import * as skinIO from './creator/skinIO';
 import * as undo from './creator/undo';
@@ -171,6 +173,7 @@ const wardrobeApi = createWardrobeApi({
   animateModePanelIn: modePanelTransitions.animateModePanelIn,
   animateModePanelOut: modePanelTransitions.animateModePanelOut,
   getFocusedCreationEnabled: () => state.focusedCreationEnabled,
+  finalizeComposite: (data) => styleWithLockedLook(data),
 });
 
 const skinGalleryApi = createSkinGalleryApi({
@@ -400,6 +403,10 @@ function buildCreatorPanels(): void {
   };
 
   onStyleTargetChanged((hex) => creatorColorSlice.notify({ color: hex }));
+  // Locked look toggled or its face finished loading: refresh the outfit shown in the Wardrobe.
+  creatorScope.track(onLockedLookChanged(() => {
+    if (state.editMode === 'wardrobe') void wardrobeApi.resolveWardrobeComposite();
+  }));
   const panels: CreatorPanel[] = [
     { name: 'colorToolbar', mount: () => buildColorToolbar(colorToolbarCtx) },
     { name: 'colorPicker', mount: (scope) => buildColorPickerPanel(colorPickerCtx, scope) },
