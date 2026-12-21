@@ -3,10 +3,12 @@
  * show it as colored call-outs, fix it with a brush, and save it with the skin.
  */
 import {
-  SKIN_TAGS,
-  TAG_COLORS,
-  TAG_NAMES,
+  CORE_TAGS,
   countTags,
+  isCustomTag,
+  tagColor,
+  tagForName,
+  tagName,
   detectSkinTags,
   skinFingerprint,
   type SkinTag,
@@ -43,8 +45,37 @@ export interface PartsSection {
   saveIfChanged: () => Promise<void>;
 }
 
-/** Brush choices: every label, with Empty as the eraser. */
-const BRUSH_TAGS: readonly SkinTag[] = [...SKIN_TAGS.filter((t) => t !== 'empty'), 'empty'];
+const CUSTOM_PARTS_KEY = 'blockygotchi.customParts.v1';
+
+/** Ideas for the Add a part field; any other name works too. */
+const PART_SUGGESTIONS = [
+  'Brows', 'Shoes', 'Accessory', 'Flowers', 'Freckles', 'Blush', 'Makeup', 'Glasses', 'Earrings',
+  'Necklace', 'Bow', 'Hat', 'Headband', 'Beard', 'Scar', 'Tattoo', 'Gloves', 'Belt', 'Socks',
+  'Ears', 'Horns', 'Wings', 'Tail',
+];
+
+/** Parts someone added: listed on every skin until removed. */
+function loadAddedParts(): SkinTag[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(CUSTOM_PARTS_KEY) ?? '[]');
+    return Array.isArray(list) ? list.filter((t): t is string => typeof t === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+const addedParts: SkinTag[] = loadAddedParts();
+const addedPartsListeners = new Set<() => void>();
+
+function setAddedParts(next: SkinTag[]): void {
+  addedParts.splice(0, addedParts.length, ...next);
+  try {
+    localStorage.setItem(CUSTOM_PARTS_KEY, JSON.stringify(addedParts));
+  } catch {
+    // Storage full or blocked: the list still works until reload.
+  }
+  addedPartsListeners.forEach((fn) => fn());
+}
 
 async function fingerprintOfUrl(url: string): Promise<string | null> {
   try {
@@ -63,27 +94,30 @@ async function fingerprintOfUrl(url: string): Promise<string | null> {
   }
 }
 
-/** One button per label; the pressed one is what the brush paints. Counts are in the tooltips. */
+let paletteCount = 0;
+
+/**
+ * The parts as one list, biggest first, each with its color and pixel count; the pressed one is
+ * what the brush paints. The core parts are always listed; any other part shows once it has
+ * pixels or someone adds it. Erase (no part) stays last.
+ */
 function buildPalette() {
-  const chips = new Map<SkinTag, HTMLButtonElement>();
-  const el = createEl('div', { className: 'creator-style-parts-palette', role: 'group', 'aria-label': 'Paint a part' });
-  for (const tag of BRUSH_TAGS) {
-    const swatch = createEl('span', { className: 'creator-style-parts-swatch', 'aria-hidden': 'true' });
-    swatch.style.background = tag === 'empty' ? 'transparent' : TAG_COLORS[tag];
-    const button = createEl('button', {
-      type: 'button',
-      className: 'creator-tools-panel-btn creator-style-parts-chip',
-      'aria-pressed': 'false',
-    }, swatch, createEl('span', {}, tag === 'empty' ? 'Not a part' : TAG_NAMES[tag]));
-    button.addEventListener('click', () => {
-      setTagBrush(getTagBrush() === tag ? null : tag);
-      setTagFocusPreview(null);
-    });
-    button.addEventListener('mouseenter', () => setTagFocusPreview(tag === 'empty' ? null : tag));
-    button.addEventListener('mouseleave', () => setTagFocusPreview(null));
-    chips.set(tag, button);
-    el.appendChild(button);
-  }
+  const listId = `creator-parts-suggestions-${++paletteCount}`;
+  const el = createEl('div', { className: 'creator-style-parts-palette' });
+  const list = createEl('div', { className: 'creator-style-parts-list', role: 'group', 'aria-label': 'Paint a part' });
+  const addInput = createEl('input', {
+    type: 'text',
+    className: 'creator-style-parts-add-input',
+    placeholder: 'Add a part…',
+    'aria-label': 'Add a part',
+    maxLength: '24',
+  }) as HTMLInputElement;
+  addInput.setAttribute('list', listId);
+  const suggestions = createEl('datalist', { id: listId });
+  const addBtn = createEl('button', { type: 'button', className: 'creator-tools-panel-btn creator-style-parts-add-btn', title: 'Add this part and start painting it' }, 'Add');
+  const addRow = createEl('div', { className: 'creator-style-parts-add' }, addInput, addBtn, suggestions);
+  el.append(list);
+
   const brushLine = createEl('div', { className: 'creator-style-parts-brush', role: 'status' });
   const stopBtn = createEl('button', { type: 'button', className: 'creator-tools-panel-btn creator-style-parts-stop', title: 'Stop painting parts (Esc)' }, 'Stop');
   const brushText = createEl('span', { className: 'creator-style-parts-brush-text' });
@@ -91,30 +125,96 @@ function buildPalette() {
   brushLine.append(createEl('span', { className: 'creator-style-parts-brush-texts' }, brushText, underText), stopBtn);
   const showUnder = (tag: SkinTag | null) => {
     underText.hidden = tag == null;
-    if (tag) underText.textContent = `Under the mouse: ${tag === 'empty' ? 'not a part' : TAG_NAMES[tag]}`;
+    if (tag) underText.textContent = `Under the mouse: ${tag === 'empty' ? 'no part' : tagName(tag)}`;
   };
   showUnder(null);
   creatorScope.track(onTagUnderPointerChanged(showUnder));
   stopBtn.addEventListener('click', () => setTagBrush(null));
-  const sync = (enabled: boolean, counts: Record<SkinTag, number> | null, brush: SkinTag | null) => {
-    for (const [tag, button] of chips) {
-      button.setAttribute('aria-pressed', String(brush === tag));
-      button.classList.toggle('active', brush === tag);
-      button.disabled = !enabled;
-      const n = counts?.[tag] ?? 0;
-      button.title = tag === 'empty'
-        ? 'Paint pixels as not part of anything'
-        : `Point here to see the ${TAG_NAMES[tag].toLowerCase()} on the model${n ? ` (${n} pixels)` : ''}. Click to paint more pixels as ${TAG_NAMES[tag].toLowerCase()}.`;
+
+  let last: { enabled: boolean; counts: Map<SkinTag, number> | null; brush: SkinTag | null } = { enabled: false, counts: null, brush: null };
+
+  const row = (tag: SkinTag, n: number, enabled: boolean, brush: SkinTag | null) => {
+    const erase = tag === 'empty';
+    const swatch = createEl('span', { className: 'creator-style-parts-swatch', 'aria-hidden': 'true' });
+    swatch.style.background = erase ? 'transparent' : tagColor(tag);
+    const name = erase ? 'Erase (no part)' : tagName(tag);
+    const button = createEl('button', {
+      type: 'button',
+      className: 'creator-tools-panel-btn creator-style-parts-chip',
+      'aria-pressed': String(brush === tag),
+      title: erase
+        ? 'Paint pixels as no part'
+        : `Point here to see the ${name.toLowerCase()} on the model. Click to paint more pixels as ${name.toLowerCase()}.`,
+    }, swatch, createEl('span', { className: 'creator-style-parts-name' }, name));
+    if (!erase) button.append(createEl('span', { className: 'creator-style-parts-count', title: `${n} pixels` }, String(n)));
+    button.classList.toggle('active', brush === tag);
+    button.classList.toggle('creator-style-parts-erase', erase);
+    button.disabled = !enabled;
+    button.addEventListener('click', () => {
+      setTagBrush(getTagBrush() === tag ? null : tag);
+      setTagFocusPreview(null);
+    });
+    button.addEventListener('mouseenter', () => setTagFocusPreview(erase ? null : tag));
+    button.addEventListener('mouseleave', () => setTagFocusPreview(null));
+    if (isCustomTag(tag) && addedParts.includes(tag) && n === 0) {
+      const remove = createEl('button', { type: 'button', className: 'creator-style-parts-remove', title: `Take ${name} off the list`, 'aria-label': `Remove ${name}` }, '×');
+      remove.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (getTagBrush() === tag) setTagBrush(null);
+        setAddedParts(addedParts.filter((t) => t !== tag));
+      });
+      return createEl('div', { className: 'creator-style-parts-row' }, button, remove);
     }
+    return createEl('div', { className: 'creator-style-parts-row' }, button);
+  };
+
+  const render = () => {
+    const { enabled, counts, brush } = last;
+    const listed = new Set<SkinTag>([...CORE_TAGS, ...addedParts, ...(counts?.keys() ?? [])]);
+    if (brush) listed.add(brush);
+    listed.delete('empty');
+    const order = [...CORE_TAGS, ...addedParts];
+    const ranked = [...listed].sort((a, b) =>
+      (counts?.get(b) ?? 0) - (counts?.get(a) ?? 0)
+      || (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
+    list.replaceChildren(...ranked.map((t) => row(t, counts?.get(t) ?? 0, enabled, brush)), row('empty', 0, enabled, brush));
+    suggestions.replaceChildren(...PART_SUGGESTIONS
+      .filter((name) => !listed.has(tagForName(name) ?? ''))
+      .map((name) => createEl('option', { value: name })));
+    addInput.disabled = !enabled;
+    addBtn.disabled = !enabled;
     brushLine.hidden = brush == null;
     if (brush) {
-      brushLine.style.setProperty('--brush-color', brush === 'empty' ? 'transparent' : TAG_COLORS[brush]);
+      brushLine.style.setProperty('--brush-color', brush === 'empty' ? 'transparent' : tagColor(brush));
       brushText.textContent = brush === 'empty'
-        ? 'Painting: Not a part. Drag on the model to clear pixels.'
-        : `Painting: ${TAG_NAMES[brush]}. Drag on the model to mark pixels as ${TAG_NAMES[brush].toLowerCase()}.`;
+        ? 'Erasing parts. Drag on the model to clear pixels.'
+        : `Painting: ${tagName(brush)}. Drag on the model to mark pixels as ${tagName(brush).toLowerCase()}.`;
     }
   };
-  return { el, brushLine, sync };
+
+  const add = () => {
+    const tag = tagForName(addInput.value);
+    if (!tag) return;
+    addInput.value = '';
+    if (!CORE_TAGS.includes(tag) && !addedParts.includes(tag)) setAddedParts([...addedParts, tag]);
+    setTagBrush(tag);
+  };
+  addBtn.addEventListener('click', add);
+  addInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      add();
+    }
+    e.stopPropagation(); // typing a name mustn't trigger the editor's tool shortcuts
+  });
+  addedPartsListeners.add(render);
+  creatorScope.track(() => addedPartsListeners.delete(render));
+
+  const sync = (enabled: boolean, counts: Map<SkinTag, number> | null, brush: SkinTag | null) => {
+    last = { enabled, counts, brush };
+    render();
+  };
+  return { el, brushLine, addRow, sync };
 }
 
 function isBlank(skin: ImageData): boolean {
@@ -135,22 +235,39 @@ export function createPartsSection(deps: PartsSectionDeps): PartsSection {
     createEl('p', { className: 'creator-style-hint creator-parts-2d-hint' }, 'Point at a part to see it. Click one to paint it.'),
     palette2d.el,
     palette2d.brushLine,
+    palette2d.addRow,
     createEl('div', { className: 'creator-style-actions' }, save2dBtn),
   );
   (document.getElementById('creator-upper-right-panels-root')?.parentElement ?? document.body).appendChild(panel2d);
   const body = createEl('div', { className: 'creator-style-parts' },
-    createEl('div', { className: 'creator-style-actions' }, detectBtn, saveBtn),
     status,
     hint,
     palette.el,
     palette.brushLine,
+    palette.addRow,
+    createEl('div', { className: 'creator-style-actions' }, detectBtn, saveBtn),
   );
 
   let base: ImageData | null = null;
   let fingerprint: string | null = null;
   let edited = false;
-  let unsaved = false;
+  /** The parts as last saved (or loaded) for this skin; null when they've never been saved. */
+  let savedLabels: Uint8Array | null = null;
   let loadToken = 0;
+
+  /** Pixels whose part differs from the saved parts; null when nothing is saved yet. */
+  const changedPixels = (): number | null => {
+    const map = getEditedTagMap();
+    if (!map || !savedLabels) return null;
+    let n = 0;
+    for (let i = 0; i < map.labels.length; i++) if (map.labels[i] !== savedLabels[i]) n++;
+    return n;
+  };
+  const isDirty = () => getEditedTagMap() != null && changedPixels() !== 0;
+  const markSaved = () => {
+    const map = getEditedTagMap();
+    savedLabels = map ? new Uint8Array(map.labels) : null;
+  };
 
   const setStatus = (text: string) => { status.textContent = text; };
 
@@ -161,8 +278,22 @@ export function createPartsSection(deps: PartsSectionDeps): PartsSection {
     palette.sync(map != null, counts, brush);
     palette2d.sync(map != null, counts, brush);
     detectBtn.disabled = !base;
-    saveBtn.disabled = !map || !unsaved;
-    save2dBtn.disabled = saveBtn.disabled;
+    const changed = changedPixels();
+    const dirty = isDirty();
+    const label = !map ? 'Save'
+      : changed == null ? 'Save · not saved yet'
+        : changed === 0 ? 'All saved'
+          : `Save · ${changed} pixel${changed === 1 ? '' : 's'} changed`;
+    const title = !map ? 'Nothing to save yet'
+      : changed == null ? 'These parts haven\'t been saved with this skin yet'
+        : changed === 0 ? 'Nothing has changed since the last save'
+          : 'Keep these parts with this skin';
+    for (const btn of [saveBtn, save2dBtn]) {
+      btn.disabled = !dirty;
+      btn.textContent = label;
+      btn.title = title;
+      btn.classList.toggle('creator-style-parts-save-dirty', dirty);
+    }
   };
 
   const detect = () => {
@@ -170,7 +301,6 @@ export function createPartsSection(deps: PartsSectionDeps): PartsSection {
     const hair = deps.getHairOptions();
     setEditedTagMap(detectSkinTags(base, hair));
     edited = false;
-    unsaved = true;
     setStatus('Found the parts. Point at each one below to check it.');
     sync();
   };
@@ -188,7 +318,7 @@ export function createPartsSection(deps: PartsSectionDeps): PartsSection {
     const fp = fingerprint;
     const where = await saveSkinTags(map, fp, edited, await libraryPathFor(fp));
     if (fp !== fingerprint) return;
-    unsaved = false;
+    markSaved();
     const file = libraryTagsPath(deps.getSkinPath())?.split('/').pop();
     setStatus(where === 'library' && file ? `Saved with the skin as ${file}.` : 'Saved in this browser.');
     sync();
@@ -200,7 +330,7 @@ export function createPartsSection(deps: PartsSectionDeps): PartsSection {
     if (fp === fingerprint) return;
     fingerprint = fp;
     if (carry && getEditedTagMap()) {
-      unsaved = true;
+      savedLabels = null;
       setStatus('Parts kept for the applied look. Save to keep them with it.');
       sync();
       return;
@@ -212,11 +342,12 @@ export function createPartsSection(deps: PartsSectionDeps): PartsSection {
       if (saved && !saved.stale) {
         setEditedTagMap(saved.map);
         edited = saved.edited;
-        unsaved = false;
+        markSaved();
         setStatus(saved.source === 'library' ? 'Parts loaded from the file saved with this skin.' : 'Parts loaded from this browser.');
         sync();
         return;
       }
+      savedLabels = null;
       detect();
       if (saved?.stale) setStatus('The saved parts were for an older version of this skin, so they were detected again. Save to replace them.');
     });
@@ -229,7 +360,7 @@ export function createPartsSection(deps: PartsSectionDeps): PartsSection {
   const followCanvas = () => {
     const skin = deps.getCanvasSkin();
     if (!skin || isBlank(skin)) return; // the skin hasn't loaded yet
-    setBase(skin, unsaved && edited);
+    setBase(skin, isDirty() && edited);
   };
   const inPartsTab = () => document.body.dataset.editMode === '2d' || document.body.dataset.editMode === '3d';
   // A skin opened (or the first one finished loading) while in the 2D/3D tab: find its parts.
@@ -248,8 +379,7 @@ export function createPartsSection(deps: PartsSectionDeps): PartsSection {
   creatorScope.track(onTagEditingChanged(sync));
   creatorScope.track(onTagStrokeEnd(() => {
     edited = true;
-    unsaved = true;
-    setStatus('Changed. Save to keep these parts with the skin.');
+    setStatus(isDirty() ? 'Changed. Save to keep these parts with the skin.' : 'Back to the saved parts.');
     sync();
   }));
   creatorScope.track(() => {
@@ -262,6 +392,6 @@ export function createPartsSection(deps: PartsSectionDeps): PartsSection {
   return {
     body,
     setBase,
-    saveIfChanged: async () => { if (unsaved) await save(); },
+    saveIfChanged: async () => { if (isDirty()) await save(); },
   };
 }

@@ -3,7 +3,7 @@
  * loads and saves it), the 2D view (call-outs and a tag brush on the grid) and the 3D view
  * (the same brush on the model).
  */
-import { TAG_COLORS, TAG_SIZE, setTag, tagAt, type SkinTag, type SkinTagMap } from '../styler/skinTags';
+import { TAG_SIZE, setTag, tagAt, tagColor, type SkinTag, type SkinTagMap } from '../styler/skinTags';
 import { highlightTexels, traceOutlines } from '../styler/tagHighlight';
 import { requestSkinDisplayRedraw, setSkinDisplayDecorator } from '../viewer/skinDisplayOverlay';
 import { clientToBlockyCell, noteBlockyOverlayPointer } from './blockyEditor';
@@ -188,7 +188,7 @@ function paintGridCallouts(grid: HTMLElement): void {
   const on = focus != null && map != null;
   grid.toggleAttribute('data-skin-tags', on);
   grid.toggleAttribute('data-tag-brush', getTagBrush() != null);
-  if (focus) grid.style.setProperty('--tag-color', TAG_COLORS[focus]);
+  if (focus) grid.style.setProperty('--tag-color', tagColor(focus));
   grid.querySelectorAll<HTMLElement>('.creator-blocky-cell').forEach((cell) => {
     const inPart = on && map != null && focus != null && tagAt(map, Number(cell.dataset.cx), Number(cell.dataset.cy)) === focus;
     cell.toggleAttribute('data-tag-mesh', inPart);

@@ -3,10 +3,10 @@
  * parts it keeps, and wear it in the Wardrobe so those parts stay while you swap the rest.
  */
 import { WORK_SIZE } from '../skin/coordinates';
-import { TAG_COLORS, TAG_NAMES, cloneTagMap, skinFingerprint, type SkinTag, type SkinTagMap } from '../styler/skinTags';
+import { cloneTagMap, tagColor, tagName, skinFingerprint, type SkinTag, type SkinTagMap } from '../styler/skinTags';
 import {
   DEFAULT_LOCKS,
-  LOCKABLE_TAGS,
+  lockableTags,
   applyLockedParts,
   nextMeName,
   parseLibrary,
@@ -209,16 +209,16 @@ export function createMyMesSection(deps: MyMesDeps): MyMesSection {
       render();
       void refreshWorn();
     });
-    const chips = LOCKABLE_TAGS.map((tag: SkinTag) => {
+    const chips = lockableTags(me.tags).map((tag: SkinTag) => {
       const on = me.locks.includes(tag);
       const swatch = createEl('span', { className: 'creator-style-parts-swatch', 'aria-hidden': 'true' });
-      swatch.style.background = TAG_COLORS[tag];
+      swatch.style.background = tagColor(tag);
       const chip = createEl('button', {
         type: 'button',
         className: 'creator-tools-panel-btn creator-style-parts-chip creator-me-lock',
         'aria-pressed': String(on),
-        title: on ? `${TAG_NAMES[tag]} stays from ${me.name}` : `${TAG_NAMES[tag]} comes from the Wardrobe`,
-      }, swatch, createEl('span', {}, TAG_NAMES[tag]), createEl('span', { className: 'creator-me-lock-mark', 'aria-hidden': 'true' }, on ? '🔒' : ''));
+        title: on ? `${tagName(tag)} stays from ${me.name}` : `${tagName(tag)} comes from the Wardrobe`,
+      }, swatch, createEl('span', {}, tagName(tag)), createEl('span', { className: 'creator-me-lock-mark', 'aria-hidden': 'true' }, on ? '🔒' : ''));
       chip.classList.toggle('active', on);
       chip.addEventListener('click', () => {
         me.locks = on ? me.locks.filter((t) => t !== tag) : [...me.locks, tag];

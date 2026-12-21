@@ -10,6 +10,8 @@ import {
   setTag,
   skinFingerprint,
   tagAt,
+  tagForName,
+  tagName,
 } from './skinTags';
 
 const SKIN: RGBA = [205, 145, 115, 255];
@@ -90,7 +92,7 @@ describe('skin tags', () => {
     fill(image, 0, 30, 16, 32, PANTS);
     fill(image, 8, 16, 12, 20, PANTS);
     const counts = countTags(detectSkinTags(image));
-    assert.equal(counts.shoes, 0);
+    assert.equal(counts.get('shoes') ?? 0, 0);
   });
 
   test('tall boots are found above the sole', () => {
@@ -99,5 +101,28 @@ describe('skin tags', () => {
     const map = detectSkinTags(image);
     assert.equal(tagAt(map, 4, 26), 'shoes');
     assert.equal(tagAt(map, 4, 24), 'outfit');
+  });
+});
+
+describe('named parts', () => {
+  test('a name that matches a built-in part uses it', () => {
+    assert.equal(tagForName(' brows '), 'brows');
+    assert.equal(tagForName('Flowers'), 'custom:Flowers');
+    assert.equal(tagForName('  '), null);
+  });
+
+  test('named parts save and load with their names', () => {
+    const map = createTagMap();
+    setTag(map, 1, 1, 'custom:Flowers');
+    setTag(map, 2, 1, 'custom:Freckles');
+    setTag(map, 3, 1, 'hair');
+    const file = serializeTags(map, 'abc', true);
+    assert.ok(Object.values(file.legend).includes('custom:Flowers'));
+    const back = parseTags(JSON.parse(JSON.stringify(file)))!;
+    assert.equal(tagAt(back.map, 1, 1), 'custom:Flowers');
+    assert.equal(tagAt(back.map, 2, 1), 'custom:Freckles');
+    assert.equal(tagAt(back.map, 3, 1), 'hair');
+    assert.equal(countTags(back.map).get('custom:Flowers'), 1);
+    assert.equal(tagName('custom:Flowers'), 'Flowers');
   });
 });

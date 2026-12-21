@@ -18,11 +18,19 @@ import {
 
 export const TAG_SIZE = 64;
 
+/** Parts the app knows; detection finds these. Their order fixes their label numbers. */
 export const SKIN_TAGS = ['empty', 'skin', 'hair', 'eyes', 'brows', 'mouth', 'outfit', 'shoes', 'accessory', 'feature'] as const;
-export type SkinTag = (typeof SKIN_TAGS)[number];
+export type BuiltInTag = (typeof SKIN_TAGS)[number];
+/** A built-in part, or one someone named (`custom:<name>`, e.g. `custom:Flowers`). */
+export type SkinTag = string;
 
-/** One letter per label in the saved rows. */
-export const TAG_CODES: Record<SkinTag, string> = {
+/** Parts most skins have: always listed, even with no pixels yet. */
+export const CORE_TAGS: readonly SkinTag[] = ['skin', 'hair', 'eyes', 'mouth', 'outfit'];
+
+const CUSTOM_PREFIX = 'custom:';
+
+/** One letter per built-in label in the saved rows (named parts get letters as they're saved). */
+export const TAG_CODES: Record<BuiltInTag, string> = {
   empty: '.',
   skin: 's',
   hair: 'h',
@@ -35,7 +43,7 @@ export const TAG_CODES: Record<SkinTag, string> = {
   feature: 'x',
 };
 
-export const TAG_NAMES: Record<SkinTag, string> = {
+export const TAG_NAMES: Record<BuiltInTag, string> = {
   empty: 'Empty',
   skin: 'Skin',
   hair: 'Hair',
@@ -49,7 +57,7 @@ export const TAG_NAMES: Record<SkinTag, string> = {
 };
 
 /** Call-out colors for the overlays. */
-export const TAG_COLORS: Record<SkinTag, string> = {
+export const TAG_COLORS: Record<BuiltInTag, string> = {
   empty: '#00000000',
   skin: '#f5b38a',
   hair: '#ff4fa3',
@@ -62,8 +70,57 @@ export const TAG_COLORS: Record<SkinTag, string> = {
   feature: '#ffe14a',
 };
 
+/** Colors for named parts, picked from the name so a part keeps its color. */
+const CUSTOM_COLORS = ['#e05cff', '#ff8a3d', '#3dd6a0', '#5c8cff', '#ff5c7a', '#b6e03d', '#3dc2ff', '#ffcf3d', '#c78bff', '#ff9ec7'];
+
+/** Every part that has a label number in this session: the built-ins first, then named parts. */
+const tagList: SkinTag[] = [...SKIN_TAGS];
+const tagNumbers = new Map<SkinTag, number>(tagList.map((t, i) => [t, i]));
+
+export function isBuiltInTag(tag: SkinTag): tag is BuiltInTag {
+  return (SKIN_TAGS as readonly string[]).includes(tag);
+}
+
+/** The tag for a part named by a person: a built-in when the name matches one, else a named part. */
+export function tagForName(name: string): SkinTag | null {
+  const clean = name.trim().replace(/\s+/g, ' ').slice(0, 24);
+  if (!clean) return null;
+  const builtIn = SKIN_TAGS.find((t) => t !== 'empty' && TAG_NAMES[t].toLowerCase() === clean.toLowerCase());
+  return builtIn ?? `${CUSTOM_PREFIX}${clean}`;
+}
+
+export function isCustomTag(tag: SkinTag): boolean {
+  return tag.startsWith(CUSTOM_PREFIX);
+}
+
+/** The label number for a part, giving a named part one the first time it's seen. */
+export function tagIndex(tag: SkinTag): number {
+  const known = tagNumbers.get(tag);
+  if (known != null) return known;
+  if (!isCustomTag(tag) || tagList.length >= 255) return 0;
+  tagList.push(tag);
+  tagNumbers.set(tag, tagList.length - 1);
+  return tagList.length - 1;
+}
+
+export function tagOfIndex(index: number): SkinTag {
+  return tagList[index] ?? 'empty';
+}
+
+export function tagName(tag: SkinTag): string {
+  if (isBuiltInTag(tag)) return TAG_NAMES[tag];
+  return isCustomTag(tag) ? tag.slice(CUSTOM_PREFIX.length) : tag;
+}
+
+export function tagColor(tag: SkinTag): string {
+  if (isBuiltInTag(tag)) return TAG_COLORS[tag];
+  let h = 0;
+  for (const ch of tag) h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0;
+  return CUSTOM_COLORS[Math.abs(h) % CUSTOM_COLORS.length]!;
+}
+
 export interface SkinTagMap {
-  /** Index into SKIN_TAGS for each pixel, row by row (y * 64 + x). */
+  /** A label number (see `tagIndex`) for each pixel, row by row (y * 64 + x). */
   readonly labels: Uint8Array;
 }
 
@@ -76,22 +133,23 @@ export function cloneTagMap(map: SkinTagMap): SkinTagMap {
 }
 
 export function tagAt(map: SkinTagMap, x: number, y: number): SkinTag {
-  return SKIN_TAGS[map.labels[y * TAG_SIZE + x]!]!;
+  return tagOfIndex(map.labels[y * TAG_SIZE + x]!);
 }
 
 export function setTag(map: SkinTagMap, x: number, y: number, tag: SkinTag): boolean {
   if (x < 0 || y < 0 || x >= TAG_SIZE || y >= TAG_SIZE) return false;
   const i = y * TAG_SIZE + x;
-  const value = SKIN_TAGS.indexOf(tag);
+  const value = tagIndex(tag);
   if (map.labels[i] === value) return false;
   map.labels[i] = value;
   return true;
 }
 
-export function countTags(map: SkinTagMap): Record<SkinTag, number> {
-  const counts = Object.fromEntries(SKIN_TAGS.map((t) => [t, 0])) as Record<SkinTag, number>;
-  for (const v of map.labels) counts[SKIN_TAGS[v]!]++;
-  return counts;
+/** Pixels per part; parts with no pixels are left out. */
+export function countTags(map: SkinTagMap): Map<SkinTag, number> {
+  const byNumber = new Map<number, number>();
+  for (const v of map.labels) byNumber.set(v, (byNumber.get(v) ?? 0) + 1);
+  return new Map([...byNumber].map(([v, n]) => [tagOfIndex(v), n]));
 }
 
 /** Stable id for a skin's pixels (64x64 after normalizing), so saved tags can tell when the skin changed. */
@@ -113,20 +171,33 @@ export interface SkinTagsFile {
   fingerprint: string;
   /** True once someone corrected the detected tags by hand. */
   edited: boolean;
-  /** What each letter in `rows` means. */
+  /** What each letter in `rows` means: a built-in part, or `custom:<name>`. */
   legend: Record<string, SkinTag>;
   /** 64 rows of 64 letters, top row first. */
   rows: string[];
 }
 
+/** Letters for named parts in saved rows. */
+const CUSTOM_CODES = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789cdgijklnpqrtuvwyz';
+
 export function serializeTags(map: SkinTagMap, fingerprint: string, edited: boolean): SkinTagsFile {
+  const codes = new Map<SkinTag, string>(SKIN_TAGS.map((t) => [t, TAG_CODES[t]]));
+  const spare = [...CUSTOM_CODES].filter((c) => ![...codes.values()].includes(c));
+  const codeFor = (tag: SkinTag) => {
+    let code = codes.get(tag);
+    if (code == null) {
+      code = spare.shift() ?? TAG_CODES.empty;
+      codes.set(tag, code);
+    }
+    return code;
+  };
   const rows: string[] = [];
   for (let y = 0; y < TAG_SIZE; y++) {
     let row = '';
-    for (let x = 0; x < TAG_SIZE; x++) row += TAG_CODES[tagAt(map, x, y)];
+    for (let x = 0; x < TAG_SIZE; x++) row += codeFor(tagAt(map, x, y));
     rows.push(row);
   }
-  const legend = Object.fromEntries(SKIN_TAGS.map((t) => [TAG_CODES[t], t])) as Record<string, SkinTag>;
+  const legend = Object.fromEntries([...codes].map(([t, c]) => [c, t])) as Record<string, SkinTag>;
   return { format: 'blockygotchi-skin-tags', version: 1, fingerprint, edited, legend, rows };
 }
 
@@ -139,7 +210,8 @@ export function parseTags(data: unknown): { map: SkinTagMap; fingerprint: string
   const legend = file.legend && typeof file.legend === 'object' ? file.legend : {};
   const byCode = new Map<string, number>();
   for (const [code, tag] of Object.entries(legend)) {
-    const index = SKIN_TAGS.indexOf(tag as SkinTag);
+    if (typeof tag !== 'string') continue;
+    const index = isBuiltInTag(tag) || isCustomTag(tag) ? tagIndex(tag) : -1;
     if (index >= 0) byCode.set(code, index);
   }
   const map = createTagMap();

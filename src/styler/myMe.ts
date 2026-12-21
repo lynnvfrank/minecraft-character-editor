@@ -3,7 +3,7 @@
  * you locked. While a Me is worn, its locked parts are laid over whatever the Wardrobe puts
  * together, so you can keep swapping the rest.
  */
-import { SKIN_TAGS, parseTags, serializeTags, type SkinTag, type SkinTagMap, type SkinTagsFile } from './skinTags';
+import { CORE_TAGS, countTags, isBuiltInTag, isCustomTag, parseTags, tagIndex, serializeTags, type SkinTag, type SkinTagMap, type SkinTagsFile } from './skinTags';
 
 export interface MyMe {
   id: string;
@@ -27,8 +27,13 @@ export interface MyMeLibrary {
 /** What a new Me keeps by default: who you are, not what you're wearing. */
 export const DEFAULT_LOCKS: readonly SkinTag[] = ['skin', 'hair', 'eyes', 'brows', 'mouth', 'feature'];
 
-/** Parts a Me can lock (every label but empty). */
-export const LOCKABLE_TAGS: readonly SkinTag[] = SKIN_TAGS.filter((t) => t !== 'empty');
+/** Parts a Me can lock: the core parts plus any other part it has, biggest first. */
+export function lockableTags(tags: SkinTagMap): SkinTag[] {
+  const counts = countTags(tags);
+  const listed = new Set<SkinTag>([...CORE_TAGS, ...counts.keys()]);
+  listed.delete('empty');
+  return [...listed].sort((a, b) => (counts.get(b) ?? 0) - (counts.get(a) ?? 0));
+}
 
 const FORMAT = 'blockygotchi-my-mes';
 
@@ -79,7 +84,7 @@ export function parseLibrary(raw: string | null): MyMeLibrary {
     const tags = parseTags(item.tags);
     if (!tags) continue;
     const locks = Array.isArray(item.locks)
-      ? item.locks.filter((t): t is SkinTag => LOCKABLE_TAGS.includes(t as SkinTag))
+      ? item.locks.filter((t): t is SkinTag => typeof t === 'string' && t !== 'empty' && (isBuiltInTag(t) || isCustomTag(t)))
       : [...DEFAULT_LOCKS];
     entries.push({
       id: item.id,
@@ -117,7 +122,7 @@ export function applyLockedParts(
 ): Uint8ClampedArray {
   const out = new Uint8ClampedArray(target);
   if (locks.length === 0) return out;
-  const locked = new Set(locks.map((t) => SKIN_TAGS.indexOf(t)));
+  const locked = new Set(locks.map((t) => tagIndex(t)));
   const scale = size / 64;
   for (let y = 0; y < size; y++) {
     const ty = Math.floor(y / scale);

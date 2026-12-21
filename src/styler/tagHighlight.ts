@@ -3,7 +3,7 @@
  * one being painted, or the button under the mouse) keeps its colors and everything else fades
  * to pale gray. The 2D view draws it as colored grid lines instead (creator/skinTagEditing.ts).
  */
-import { SKIN_TAGS, TAG_SIZE, type SkinTag, type SkinTagMap } from './skinTags';
+import { TAG_SIZE, tagIndex, type SkinTag, type SkinTagMap } from './skinTags';
 
 export const EDGE_TOP = 1;
 export const EDGE_RIGHT = 2;
@@ -24,7 +24,7 @@ function labelAt(map: SkinTagMap, x: number, y: number): number {
 
 /** Which sides of a focused skin pixel (x, y) face anything else; 0 for other pixels. */
 export function tagEdges(map: SkinTagMap, x: number, y: number, focus: SkinTag): number {
-  const focusLabel = SKIN_TAGS.indexOf(focus);
+  const focusLabel = tagIndex(focus);
   if (labelAt(map, x, y) !== focusLabel) return 0;
   let edges = 0;
   for (const [bit, dx, dy] of SIDES) if (labelAt(map, x + dx, y + dy) !== focusLabel) edges |= bit;
@@ -53,7 +53,7 @@ export function highlightTexels(
   const out = new Uint8ClampedArray(data);
   if (!focus) return out;
   const scale = size / TAG_SIZE;
-  const focusLabel = SKIN_TAGS.indexOf(focus);
+  const focusLabel = tagIndex(focus);
   for (let y = 0; y < size; y++) {
     const row = Math.floor(y / scale) * TAG_SIZE;
     for (let x = 0; x < size; x++) {
@@ -76,7 +76,7 @@ export type Outline = readonly (readonly [number, number])[];
  * keeps only its corners, so it can be drawn as a single smooth line.
  */
 export function traceOutlines(map: SkinTagMap, focus: SkinTag): Outline[] {
-  const focusLabel = SKIN_TAGS.indexOf(focus);
+  const focusLabel = tagIndex(focus);
   const inside = (x: number, y: number) => labelAt(map, x, y) === focusLabel;
   const key = (x: number, y: number) => y * (TAG_SIZE + 1) + x;
   /** Unit edges with the part on their right, keyed by where they start. */
