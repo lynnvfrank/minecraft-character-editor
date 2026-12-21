@@ -6,7 +6,7 @@
 import { TAG_SIZE, setTag, tagAt, tagColor, type SkinTag, type SkinTagMap } from '../styler/skinTags';
 import { highlightTexels, traceOutlines } from '../styler/tagHighlight';
 import { requestSkinDisplayRedraw, setSkinDisplayDecorator } from '../viewer/skinDisplayOverlay';
-import { clientToBlockyCell, noteBlockyOverlayPointer } from './blockyEditor';
+import { clientToBlockyCell, noteBlockyOverlayPointer, setTemplateMuted } from './blockyEditor';
 
 const DISPLAY_MODES = new Set(['style', '2d', '3d']);
 
@@ -187,6 +187,7 @@ function paintGridCallouts(grid: HTMLElement): void {
   const focus = getTagFocus();
   const on = focus != null && map != null;
   grid.toggleAttribute('data-skin-tags', on);
+  setTemplateMuted(on);
   grid.toggleAttribute('data-tag-brush', getTagBrush() != null);
   if (focus) grid.style.setProperty('--tag-color', tagColor(focus));
   grid.querySelectorAll<HTMLElement>('.creator-blocky-cell').forEach((cell) => {

@@ -57,6 +57,25 @@ const HIDDEN_TEMPLATE_STYLE = {
   stroke: 'rgba(148, 163, 184, 0.95)',
 };
 
+/** Sections while a skin part is shown: one gray, so the part's color is the only color. */
+const MUTED_TEMPLATE_STYLE = {
+  stroke: 'rgba(71, 85, 105, 0.85)',
+};
+
+let templateMuted = false;
+
+function templateLayerStyle(layerKey: string): { stroke: string } {
+  if (templateMuted) return MUTED_TEMPLATE_STYLE;
+  return TEMPLATE_LAYER_STYLES[layerKey] ?? DEFAULT_TEMPLATE_STYLE;
+}
+
+/** Draw the section boxes and names in gray (while a skin part is shown) or in their colors. */
+export function setTemplateMuted(muted: boolean): void {
+  if (templateMuted === muted) return;
+  templateMuted = muted;
+  scheduleTemplateAnimationFrame();
+}
+
 const TEMPLATE_LABEL_TEXT_VISIBLE = 'rgba(241, 245, 249, 0.96)';
 const TEMPLATE_LABEL_TEXT_HIDDEN = 'rgba(226, 232, 240, 0.82)';
 
@@ -475,7 +494,7 @@ export function renderRulersAndGrid(ctx: BlockyEditorContext): void {
             const y = r.packY * templateScale;
             const layerKey = r.layerKey;
             const b = { x: r.x, y: r.y, w: r.w, h: r.h };
-            const style = TEMPLATE_LAYER_STYLES[layerKey] ?? DEFAULT_TEMPLATE_STYLE;
+            const style = templateLayerStyle(layerKey);
             overlayCtx.strokeStyle = style.stroke;
             overlayCtx.strokeRect(x, y, w, h);
             const labelText = getTemplateLabelText(layerKey, b);
@@ -561,7 +580,7 @@ export function renderRulersAndGrid(ctx: BlockyEditorContext): void {
             if (templateFocusedCrop && (!layerOn || !partVisible)) continue;
             const isVisible = layerOn && partVisible;
             const style = isVisible
-              ? (TEMPLATE_LAYER_STYLES[layerKey] ?? DEFAULT_TEMPLATE_STYLE)
+              ? templateLayerStyle(layerKey)
               : HIDDEN_TEMPLATE_STYLE;
             const x = b.x * templateScale - ox;
             const y = b.y * templateScale - oy;
@@ -598,7 +617,7 @@ export function renderRulersAndGrid(ctx: BlockyEditorContext): void {
             if (templateFocusedCrop && (!layerOn || !partVisible)) continue;
             const isVisible = layerOn && partVisible;
             const style = isVisible
-              ? (TEMPLATE_LAYER_STYLES[layerKey] ?? DEFAULT_TEMPLATE_STYLE)
+              ? templateLayerStyle(layerKey)
               : HIDDEN_TEMPLATE_STYLE;
             const b = bounds[i];
             const labelText = getTemplateLabelText(layerKey, b);
