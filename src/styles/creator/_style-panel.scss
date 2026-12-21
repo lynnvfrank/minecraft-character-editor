@@ -618,3 +618,23 @@ body[data-route="creator"] .creator-parts-2d-panel {
   color: #fff !important;
   font-weight: 600;
 }
+
+/* Accept the brush's suggestion: a small "+N" beside the part being painted. */
+.creator-style-parts-suggest {
+  flex: 0 0 auto;
+  min-width: 2.6rem;
+  padding: 0 0.45rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  border: 1px dashed var(--suggest-color, rgba(63, 140, 255, 0.75)) !important;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--suggest-color, #3f8cff) 16%, transparent) !important;
+  color: rgb(var(--fg-rgb)) !important;
+}
+.creator-style-parts-suggest:hover {
+  background: color-mix(in srgb, var(--suggest-color, #3f8cff) 32%, transparent) !important;
+}
+.creator-parts-2d-panel .creator-style-parts-row > .creator-style-parts-suggest {
+  flex: 0 0 auto;
+}

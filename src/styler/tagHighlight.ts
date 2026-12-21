@@ -38,17 +38,23 @@ export function tagEdges(map: SkinTagMap, x: number, y: number, focus: SkinTag):
 const FADE_COLOR = 0.1;
 const FADE_GRAY = 0.3;
 const FADE_WHITE = 0.6 * 255;
+/** How strongly a suggested pixel takes the part's color. */
+const SUGGEST_WASH = 0.45;
 
 /**
  * The skin as shown while looking at one part, at working resolution `size` (a multiple of
  * 64): that part keeps its colors, everything else fades to pale gray. Returns a new buffer;
- * transparent texels stay transparent. With no focus the skin is returned unchanged.
+ * transparent texels stay transparent. With no focus the skin is returned unchanged. Skin pixels
+ * in `suggested` (y * 64 + x) are washed with `suggestColor` (the part's color), so a proposed
+ * addition to the part shows faintly.
  */
 export function highlightTexels(
   data: Uint8ClampedArray,
   size: number,
   map: SkinTagMap,
   focus: SkinTag | null,
+  suggested: ReadonlySet<number> = new Set(),
+  suggestColor: readonly [number, number, number] = [63, 140, 255],
 ): Uint8ClampedArray {
   const out = new Uint8ClampedArray(data);
   if (!focus) return out;
@@ -57,11 +63,16 @@ export function highlightTexels(
   for (let y = 0; y < size; y++) {
     const row = Math.floor(y / scale) * TAG_SIZE;
     for (let x = 0; x < size; x++) {
-      if (map.labels[row + Math.floor(x / scale)] === focusLabel) continue;
+      const pixel = row + Math.floor(x / scale);
+      if (map.labels[pixel] === focusLabel) continue;
       const o = (y * size + x) * 4;
       if (out[o + 3] === 0) continue;
       const lum = 0.3 * out[o]! + 0.59 * out[o + 1]! + 0.11 * out[o + 2]!;
-      for (let c = 0; c < 3; c++) out[o + c] = Math.round(out[o + c]! * FADE_COLOR + lum * FADE_GRAY + FADE_WHITE);
+      const wash = suggested.has(pixel) ? SUGGEST_WASH : 0;
+      for (let c = 0; c < 3; c++) {
+        const faded = out[o + c]! * FADE_COLOR + lum * FADE_GRAY + FADE_WHITE;
+        out[o + c] = Math.round(faded + (suggestColor[c]! - faded) * wash);
+      }
     }
   }
   return out;
@@ -77,7 +88,15 @@ export type Outline = readonly (readonly [number, number])[];
  */
 export function traceOutlines(map: SkinTagMap, focus: SkinTag): Outline[] {
   const focusLabel = tagIndex(focus);
-  const inside = (x: number, y: number) => labelAt(map, x, y) === focusLabel;
+  return traceShapes((x, y) => labelAt(map, x, y) === focusLabel);
+}
+
+/** Outlines of a set of skin pixels (y * 64 + x), like `traceOutlines`. */
+export function tracePixelOutlines(pixels: ReadonlySet<number>): Outline[] {
+  return traceShapes((x, y) => x >= 0 && y >= 0 && x < TAG_SIZE && y < TAG_SIZE && pixels.has(y * TAG_SIZE + x));
+}
+
+function traceShapes(inside: (x: number, y: number) => boolean): Outline[] {
   const key = (x: number, y: number) => y * (TAG_SIZE + 1) + x;
   /** Unit edges with the part on their right, keyed by where they start. */
   const from = new Map<number, [number, number][]>();

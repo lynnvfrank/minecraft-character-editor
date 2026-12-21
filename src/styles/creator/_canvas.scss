@@ -258,6 +258,23 @@
   stroke-width: 2px;
   filter: drop-shadow(0 0 2px var(--tag-color));
 }
+/* Pixels the brush suggests adding to the part: a faint wash and a dashed edge until accepted. */
+#creator-blocky-grid[data-skin-tags] .creator-blocky-cell[data-tag-suggest] {
+  position: relative;
+}
+#creator-blocky-grid[data-skin-tags] .creator-blocky-cell[data-tag-suggest]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--tag-color) 22%, transparent);
+}
+.creator-tag-outlines-suggest {
+  stroke: var(--tag-color);
+  stroke-width: 1.5px;
+  stroke-dasharray: 4 3;
+  opacity: 0.9;
+}
 /* The cell a Parts brush click would paint. */
 #creator-blocky-grid[data-tag-brush] .creator-blocky-cell[data-tag-hover] {
   position: relative;

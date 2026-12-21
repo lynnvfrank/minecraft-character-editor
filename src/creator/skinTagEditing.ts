@@ -4,7 +4,10 @@
  * (the same brush on the model).
  */
 import { TAG_SIZE, setTag, tagAt, tagColor, type SkinTag, type SkinTagMap } from '../styler/skinTags';
-import { highlightTexels, traceOutlines } from '../styler/tagHighlight';
+import { highlightTexels, traceOutlines, tracePixelOutlines } from '../styler/tagHighlight';
+import { suggestSimilarPixels } from '../styler/tagSuggest';
+import { detectArmModelFromRGBA } from '../skin/armModel';
+import { normalizeSkin, type SkinPixels } from '../styler/skinStyler';
 import { requestSkinDisplayRedraw, setSkinDisplayDecorator } from '../viewer/skinDisplayOverlay';
 import { clientToBlockyCell, noteBlockyOverlayPointer, setTemplateMuted } from './blockyEditor';
 
@@ -28,6 +31,9 @@ export function getEditedTagMap(): SkinTagMap | null {
 
 export function setEditedTagMap(next: SkinTagMap | null): void {
   map = next;
+  seeds.clear();
+  painted.clear();
+  suggestion = null;
   undoStack.length = 0;
   redoStack.length = 0;
   strokeStart = null;
@@ -47,7 +53,56 @@ export function getTagBrush(): SkinTag | null {
 
 export function setTagBrush(next: SkinTag | null): void {
   brush = next;
+  refreshSuggestion();
   emit();
+}
+
+/** The skin the parts describe (64x64), so the brush can suggest similar pixels. */
+let skin: SkinPixels | null = null;
+/** Pixels painted with each part since these tags were loaded: the samples for suggestions. */
+const seeds = new Map<SkinTag, Set<number>>();
+/** The part each pixel was last painted as by hand: suggestions never take those back. */
+const painted = new Map<number, SkinTag>();
+let suggestion: { tag: SkinTag; pixels: Set<number> } | null = null;
+let slimArms = false;
+
+export function setTagSkin(next: SkinPixels | null): void {
+  skin = next ? normalizeSkin(next).image : null;
+  slimArms = skin ? detectArmModelFromRGBA(skin.data, TAG_SIZE) === 'slim' : false;
+  refreshSuggestion();
+  emit();
+}
+
+function refreshSuggestion(): void {
+  const tag = brush;
+  const samples = tag ? seeds.get(tag) : null;
+  if (!map || !skin || !tag || tag === 'empty' || !samples?.size) {
+    suggestion = null;
+    return;
+  }
+  const blocked = new Set([...painted].filter(([, t]) => t !== tag).map(([i]) => i));
+  const pixels = suggestSimilarPixels(skin, map, tag, samples, blocked, slimArms);
+  suggestion = pixels.length ? { tag, pixels: new Set(pixels) } : null;
+}
+
+/** Pixels the brush proposes adding to the part being painted (shown faintly until accepted). */
+export function getTagSuggestion(): { tag: SkinTag; pixels: ReadonlySet<number> } | null {
+  return suggestion && !stroking && suggestion.tag === getTagBrush() ? suggestion : null;
+}
+
+/** Add the suggested pixels to the part, as one step that undo takes back. */
+export function acceptTagSuggestion(): boolean {
+  const current = getTagSuggestion();
+  if (!map || !current) return false;
+  const before = new Uint8Array(map.labels);
+  for (const i of current.pixels) setTag(map, i % TAG_SIZE, Math.floor(i / TAG_SIZE), current.tag);
+  undoStack.push({ before, after: new Uint8Array(map.labels) });
+  if (undoStack.length > UNDO_LIMIT) undoStack.shift();
+  redoStack.length = 0;
+  refreshSuggestion();
+  emit();
+  strokeEndListeners.forEach((fn) => fn());
+  return true;
 }
 
 export function onTagEditingChanged(fn: () => void): () => void {
@@ -97,6 +152,7 @@ export function tagUndoDepth(): { undo: number; redo: number } {
 function applyTagStep(labels: Uint8Array): void {
   if (!map) return;
   map.labels.set(labels);
+  refreshSuggestion();
   emit();
   strokeEndListeners.forEach((fn) => fn());
 }
@@ -123,7 +179,14 @@ export function tagBrushPaint(skinX: number, skinY: number): void {
   if (!map || !label) return;
   if (!stroking) strokeStart = new Uint8Array(map.labels);
   stroking = true;
-  if (setTag(map, skinX, skinY, label)) emit();
+  if (setTag(map, skinX, skinY, label)) {
+    // Only pixels the stroke changed are samples: brushing over the part already there says nothing new.
+    const i = skinY * TAG_SIZE + skinX;
+    painted.set(i, label);
+    if (!seeds.has(label)) seeds.set(label, new Set());
+    seeds.get(label)!.add(i);
+    emit();
+  }
   noteTagUnderPointer({ x: skinX, y: skinY });
 }
 
@@ -136,6 +199,8 @@ export function tagBrushEnd(): void {
     redoStack.length = 0;
   }
   strokeStart = null;
+  refreshSuggestion();
+  emit();
   strokeEndListeners.forEach((fn) => fn());
 }
 
@@ -155,7 +220,11 @@ export function setTagFocusPreview(next: SkinTag | null): void {
 setSkinDisplayDecorator((data, size) => {
   const focus = getTagFocus();
   if (!map || !focus || !DISPLAY_MODES.has(document.body.dataset.editMode ?? '')) return null;
-  return highlightTexels(data, size, map, focus);
+  const suggested = getTagSuggestion();
+  if (suggested?.tag !== focus) return highlightTexels(data, size, map, focus);
+  const hex = tagColor(focus).replace('#', '');
+  const rgb = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+  return highlightTexels(data, size, map, focus, suggested.pixels, rgb);
 });
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -168,7 +237,7 @@ function outlineLayer(grid: HTMLElement): SVGSVGElement {
     svg.classList.add('creator-tag-outlines');
     svg.setAttribute('viewBox', `0 0 ${TAG_SIZE} ${TAG_SIZE}`);
     svg.setAttribute('aria-hidden', 'true');
-    for (const cls of ['halo', 'line']) {
+    for (const cls of ['suggest', 'halo', 'line']) {
       const path = document.createElementNS(SVG_NS, 'path');
       path.classList.add(`creator-tag-outlines-${cls}`);
       path.setAttribute('vector-effect', 'non-scaling-stroke');
@@ -197,8 +266,17 @@ function paintGridCallouts(grid: HTMLElement): void {
   const d = on && map && focus
     ? traceOutlines(map, focus).map((loop) => `M${loop.map(([x, y]) => `${x} ${y}`).join('L')}Z`).join('')
     : '';
+  const suggested = getTagSuggestion();
+  const showSuggest = on && suggested?.tag === focus;
+  const toPath = (loops: ReturnType<typeof traceOutlines>) => loops.map((loop) => `M${loop.map(([x, y]) => `${x} ${y}`).join('L')}Z`).join('');
   const svg = outlineLayer(grid);
-  svg.querySelectorAll('path').forEach((path) => path.setAttribute('d', d));
+  svg.querySelector('.creator-tag-outlines-halo')!.setAttribute('d', d);
+  svg.querySelector('.creator-tag-outlines-line')!.setAttribute('d', d);
+  svg.querySelector('.creator-tag-outlines-suggest')!.setAttribute('d', showSuggest ? toPath(tracePixelOutlines(suggested!.pixels)) : '');
+  grid.querySelectorAll<HTMLElement>('.creator-blocky-cell').forEach((cell) => {
+    const proposed = showSuggest && suggested!.pixels.has(Number(cell.dataset.cy) * TAG_SIZE + Number(cell.dataset.cx));
+    cell.toggleAttribute('data-tag-suggest', proposed);
+  });
 }
 
 /**
@@ -280,7 +358,16 @@ export function installGridTagging(): () => void {
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape' && brush) setTagBrush(null);
   };
+  /** Tab accepts a suggestion while one shows (ahead of Tab's usual switch to the next mode). */
+  const onTab = (e: KeyboardEvent) => {
+    const typing = e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [contenteditable="true"]');
+    if (e.key !== 'Tab' || typing || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || !getTagSuggestion()) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    acceptTagSuggestion();
+  };
   window.addEventListener('keydown', onKey);
+  window.addEventListener('keydown', onTab, true);
   window.addEventListener('mousedown', onDown, true);
   window.addEventListener('mousemove', onMove, true);
   window.addEventListener('mouseup', onUp, true);
@@ -290,6 +377,7 @@ export function installGridTagging(): () => void {
     offChange();
     cancelAnimationFrame(frame);
     window.removeEventListener('keydown', onKey);
+    window.removeEventListener('keydown', onTab, true);
     window.removeEventListener('mousedown', onDown, true);
     window.removeEventListener('mousemove', onMove, true);
     window.removeEventListener('mouseup', onUp, true);

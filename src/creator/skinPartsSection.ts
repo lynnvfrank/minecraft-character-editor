@@ -17,7 +17,10 @@ import { createEl } from './dom';
 import { creatorCanvasSlice, creatorModeSlice, creatorSkinLoadSlice } from '../state/creatorSlices';
 import { creatorScope } from './lifecycle';
 import {
+  acceptTagSuggestion,
   getEditedTagMap,
+  getTagSuggestion,
+  setTagSkin,
   getTagBrush,
   onTagEditingChanged,
   onTagStrokeEnd,
@@ -131,7 +134,8 @@ function buildPalette() {
   creatorScope.track(onTagUnderPointerChanged(showUnder));
   stopBtn.addEventListener('click', () => setTagBrush(null));
 
-  let last: { enabled: boolean; counts: Map<SkinTag, number> | null; brush: SkinTag | null } = { enabled: false, counts: null, brush: null };
+  type Suggest = { tag: SkinTag; count: number } | null;
+  let last: { enabled: boolean; counts: Map<SkinTag, number> | null; brush: SkinTag | null; suggest: Suggest } = { enabled: false, counts: null, brush: null, suggest: null };
 
   const row = (tag: SkinTag, n: number, enabled: boolean, brush: SkinTag | null) => {
     const erase = tag === 'empty';
@@ -165,11 +169,27 @@ function buildPalette() {
       });
       return createEl('div', { className: 'creator-style-parts-row' }, button, remove);
     }
+    const suggest = last.suggest;
+    if (suggest && suggest.tag === tag) {
+      const accept = createEl('button', {
+        type: 'button',
+        className: 'creator-tools-panel-btn creator-style-parts-suggest',
+        title: `Add ${suggest.count} similar pixel${suggest.count === 1 ? '' : 's'} to ${name.toLowerCase()} (Tab). Undo takes them back.`,
+      }, `+${suggest.count}`);
+      accept.style.setProperty('--suggest-color', tagColor(tag));
+      accept.addEventListener('click', () => acceptTagSuggestion());
+      return createEl('div', { className: 'creator-style-parts-row' }, button, accept);
+    }
     return createEl('div', { className: 'creator-style-parts-row' }, button);
   };
 
+  let renderedKey = '';
   const render = () => {
     const { enabled, counts, brush } = last;
+    // Rebuilding the rows under the mouse would swallow a click, so only rebuild when they change.
+    const key = JSON.stringify([enabled, brush, last.suggest, addedParts, counts ? [...counts] : null]);
+    if (key === renderedKey) return;
+    renderedKey = key;
     const listed = new Set<SkinTag>([...CORE_TAGS, ...addedParts, ...(counts?.keys() ?? [])]);
     if (brush) listed.add(brush);
     listed.delete('empty');
@@ -210,8 +230,8 @@ function buildPalette() {
   addedPartsListeners.add(render);
   creatorScope.track(() => addedPartsListeners.delete(render));
 
-  const sync = (enabled: boolean, counts: Map<SkinTag, number> | null, brush: SkinTag | null) => {
-    last = { enabled, counts, brush };
+  const sync = (enabled: boolean, counts: Map<SkinTag, number> | null, brush: SkinTag | null, suggest: Suggest) => {
+    last = { enabled, counts, brush, suggest };
     render();
   };
   return { el, brushLine, addRow, sync };
@@ -275,8 +295,10 @@ export function createPartsSection(deps: PartsSectionDeps): PartsSection {
     const map = getEditedTagMap();
     const counts = map ? countTags(map) : null;
     const brush = getTagBrush();
-    palette.sync(map != null, counts, brush);
-    palette2d.sync(map != null, counts, brush);
+    const suggested = getTagSuggestion();
+    const suggest = suggested ? { tag: suggested.tag, count: suggested.pixels.size } : null;
+    palette.sync(map != null, counts, brush, suggest);
+    palette2d.sync(map != null, counts, brush, suggest);
     detectBtn.disabled = !base;
     const changed = changedPixels();
     const dirty = isDirty();
@@ -326,6 +348,7 @@ export function createPartsSection(deps: PartsSectionDeps): PartsSection {
 
   const setBase = (next: ImageData, carry = false) => {
     base = next;
+    setTagSkin(next);
     const fp = skinFingerprint(next);
     if (fp === fingerprint) return;
     fingerprint = fp;
