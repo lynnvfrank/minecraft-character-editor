@@ -215,3 +215,19 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+/* Skin tag call-outs (Me tab › Parts): a tint of each pixel's label color over the 2D grid. */
+#creator-blocky-grid[data-skin-tags] .creator-blocky-cell[data-tag] {
+  position: relative;
+}
+#creator-blocky-grid[data-skin-tags] .creator-blocky-cell[data-tag]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--skin-tag-color);
+  opacity: 0.55;
+  pointer-events: none;
+}
+#creator-blocky-grid[data-tag-brush] {
+  cursor: crosshair !important;
+}

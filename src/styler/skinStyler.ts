@@ -1694,27 +1694,31 @@ function ensure64(image: SkinPixels): SkinPixels {
   return image.width === 64 && image.height === 64 ? image : normalizeSkin(image).image;
 }
 
-export function styleSkin(image: SkinPixels, options: StyleSkinOptions): StyleSkinResult {
-  const {
-    targetHairColor = null,
-    tolerance = 42.0,
-    faceTemplate = null,
-    matchReferenceSkinTone = false,
-    targetSkinColor = null,
-    skinTolerance = 24.0,
-    includeBodyHair = true,
-    eyesOverBangs = true,
-    targetOutfitColor = null,
-    targetAccessoryColor = null,
-    preserveHatLayerLashes = true,
-    hairAdd = null,
-    hairRemove = null,
-  } = options;
+export interface SkinRegionOptions {
+  tolerance?: number;
+  skinTolerance?: number;
+  includeBodyHair?: boolean;
+  hairAdd?: Iterable<number> | null;
+  hairRemove?: Iterable<number> | null;
+}
+
+/** The masks `styleSkin` works from (keys = y*64+x), for a skin already normalized to 64x64. */
+export interface SkinRegions {
+  /** Head and body hair, after manual fixes. */
+  hair: PixelSet;
+  /** Head hair only, the color reference for recoloring. */
+  headHair: PixelSet;
+  skin: PixelSet;
+  accessory: PixelSet;
+  outfit: PixelSet;
+}
+
+export function detectSkinRegions(normalized: SkinPixels, options: SkinRegionOptions = {}): SkinRegions {
+  const { tolerance = 42.0, skinTolerance = 24.0, includeBodyHair = true, hairAdd = null, hairRemove = null } = options;
   const add = new Set<number>(hairAdd ?? []);
   const remove = new Set<number>(hairRemove ?? []);
   for (const k of remove) add.delete(k);
   const hasFixes = add.size > 0 || remove.size > 0;
-  const { image: normalized, wasNormalized } = normalizeSkin(image);
   const originalHairMask = detectHairMask(normalized, tolerance);
   const anatomicalSkinMask = detectSkinMask(normalized, originalHairMask, skinTolerance);
   const bodyHairMask = includeBodyHair ? detectBodyHairMask(normalized, tolerance) : new Set<number>();
@@ -1731,6 +1735,33 @@ export function styleSkin(image: SkinPixels, options: StyleSkinOptions): StyleSk
     effectiveHeadHairMask = difference(union(effectiveHeadHairMask, [...add].filter(isHead)), remove);
   }
   const outfitMask = detectOutfitMask(normalized, effectiveHairMask, skinMask, accessoryMask);
+  return { hair: effectiveHairMask, headHair: effectiveHeadHairMask, skin: skinMask, accessory: accessoryMask, outfit: outfitMask };
+}
+
+export function styleSkin(image: SkinPixels, options: StyleSkinOptions): StyleSkinResult {
+  const {
+    targetHairColor = null,
+    tolerance = 42.0,
+    faceTemplate = null,
+    matchReferenceSkinTone = false,
+    targetSkinColor = null,
+    skinTolerance = 24.0,
+    includeBodyHair = true,
+    eyesOverBangs = true,
+    targetOutfitColor = null,
+    targetAccessoryColor = null,
+    preserveHatLayerLashes = true,
+    hairAdd = null,
+    hairRemove = null,
+  } = options;
+  const { image: normalized, wasNormalized } = normalizeSkin(image);
+  const {
+    hair: effectiveHairMask,
+    headHair: effectiveHeadHairMask,
+    skin: skinMask,
+    accessory: accessoryMask,
+    outfit: outfitMask,
+  } = detectSkinRegions(normalized, { tolerance, skinTolerance, includeBodyHair, hairAdd, hairRemove });
   const base =
     targetSkinColor != null
       ? recolorSkinTone(normalized, targetSkinColor, effectiveHairMask, skinTolerance, skinMask).image

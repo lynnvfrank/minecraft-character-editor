@@ -294,3 +294,61 @@ body[data-route="creator"][data-edit-mode="style"] #creator-hover-info-panel {
   font-size: 0.8rem;
   cursor: pointer;
 }
+
+/* Parts of this skin: label palette for the tag brush. */
+.creator-style-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.creator-style-parts-status {
+  margin: 0;
+}
+.creator-style-parts-palette {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.25rem;
+}
+.creator-style-parts-chip {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.35rem;
+  font-size: 0.75rem;
+  min-width: 0;
+  text-align: left;
+}
+.creator-style-parts-chip > span:nth-child(2) {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.creator-style-parts-chip.active {
+  background: rgba(47, 123, 255, 0.18);
+  border-color: rgba(47, 123, 255, 0.6);
+}
+.creator-style-parts-swatch {
+  width: 0.8rem;
+  height: 0.8rem;
+  flex: 0 0 auto;
+  border-radius: 3px;
+  border: 1px solid rgba(var(--fg-rgb), 0.3);
+}
+
+/* 2D tab copy of the Parts palette, only while the parts are shown. */
+body[data-route="creator"] .creator-parts-2d-panel {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  z-index: 20;
+  width: var(--creator-right-panel-width);
+}
+.creator-parts-2d-panel[data-parts-shown='false'],
+.creator-parts-2d-panel:not([data-parts-shown]) {
+  display: none;
+}
+.creator-parts-2d-panel .creator-style-parts-palette {
+  margin: 0.25rem 0;
+}

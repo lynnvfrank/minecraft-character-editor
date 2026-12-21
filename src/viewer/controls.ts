@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { snapWorkingToSkinCellCenter, uvToWorkingCoords, RESOLUTION_MULTIPLIER } from '../skin';
 import { getHairBrushMode, hairBrushEnd, hairBrushPaint, onHairBrushModeChanged } from '../creator/hairFixBrush';
+import { getTagBrush, onTagEditingChanged, tagBrushEnd, tagBrushPaint } from '../creator/skinTagEditing';
 import {
   getEditMode3D,
   getActiveTool,
@@ -255,18 +256,23 @@ export function setupCreator3DPaint(deps: Creator3DPaintDeps): void {
   let isHairBrushing = false;
   let controlsTemporarilyDisabled = false;
 
-  /** Me tab hair spot-correction: paint the hair mask on the model instead of colors. */
+  /** Me tab brushes on the model: the hair spot-correction or the Parts tag brush (not colors). */
+  const meBrushOn = () => getHairBrushMode() != null || (getTagBrush() != null && document.body.dataset.editMode === 'style');
   const hairBrushAt = (clientX: number, clientY: number): boolean => {
     const hit = raycastToVisibleSkinPixel(deps, clientX, clientY);
     if (!hit) return false;
-    hairBrushPaint(Math.floor(hit.x / RESOLUTION_MULTIPLIER), Math.floor(hit.y / RESOLUTION_MULTIPLIER));
+    const x = Math.floor(hit.x / RESOLUTION_MULTIPLIER);
+    const y = Math.floor(hit.y / RESOLUTION_MULTIPLIER);
+    if (getHairBrushMode()) hairBrushPaint(x, y);
+    else tagBrushPaint(x, y);
     return true;
   };
   const updateHairBrushCursor = () => {
-    if (deps.getRoute() === 'creator' && getHairBrushMode()) canvas.style.cursor = 'crosshair';
+    if (deps.getRoute() === 'creator' && meBrushOn()) canvas.style.cursor = 'crosshair';
     else updateCreator3DCanvasCursor(renderer, deps.getRoute);
   };
   onHairBrushModeChanged(updateHairBrushCursor);
+  onTagEditingChanged(updateHairBrushCursor);
 
   const refreshControls = () => {
     if (controlsTemporarilyDisabled) return;
@@ -285,7 +291,7 @@ export function setupCreator3DPaint(deps: Creator3DPaintDeps): void {
   };
 
   function handlePointerDown(e: MouseEvent) {
-    if (deps.getRoute() === 'creator' && getHairBrushMode() && e.button === 0) {
+    if (deps.getRoute() === 'creator' && meBrushOn() && e.button === 0) {
       controlsTemporarilyDisabled = true;
       getControls().enabled = false;
       isHairBrushing = true;
@@ -382,6 +388,7 @@ export function setupCreator3DPaint(deps: Creator3DPaintDeps): void {
     if (isHairBrushing) {
       isHairBrushing = false;
       hairBrushEnd();
+      tagBrushEnd();
       controlsTemporarilyDisabled = false;
       getControls().enabled = true;
       updateHairBrushCursor();

@@ -33,6 +33,7 @@ import { buildSaveDownloadPanel } from './creator/saveDownloadPanel';
 import { getOutfitsStore } from './state/outfitsStore';
 import { buildArmModelPanel } from './creator/armModelPanel';
 import { buildArmorPanel } from './creator/armorPanel';
+import { installGridTagging } from './creator/skinTagEditing';
 import {
   buildStylePanel,
   getStyleTargetColor,
@@ -450,8 +451,10 @@ function buildCreatorPanels(): void {
             if (state.undoStack.length > UNDO_LIMIT) state.undoStack.shift();
           },
           updateUndoRedoButtons: updateAllUndoRedoButtons,
+          getSkinPath: () => creatorCurrentSkinPath,
         }),
     },
+    { name: 'skinTagCallouts', mount: (scope) => { scope.track(installGridTagging()); } },
     { name: 'armor', mount: () => buildArmorPanel() },
     { name: 'texturePosition', mount: (scope) => buildTexturePositionPanel(scope) },
     {
