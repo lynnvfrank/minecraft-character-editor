@@ -150,6 +150,7 @@ import {
 import { createThumbnailCapture } from './viewer/thumbnailCapture';
 import { setupHeldItems } from './controllers/heldItemsSetup';
 import { createSkinCompositor, loadCachedImage } from './viewer/skinCompositor';
+import { setSkinDisplayRedraw } from './viewer/skinDisplayOverlay';
 import { registerCapture3DThumbnail, registerCapture3DPartThumbnail } from './viewer/capture3DThumbnail';
 import {
   initScene as initViewerScene,
@@ -428,6 +429,7 @@ const creatorPreview = createCreatorPreviewController({
   getWorkSize: getCreatorWorkSize,
   onPreviewFrame: () => previewCamera.update(),
 });
+setSkinDisplayRedraw(creatorPreview.markDirty);
 const previewRuntime = createPreviewRouteRuntime({
   routeController: previewRouteController,
   camera: previewCamera,

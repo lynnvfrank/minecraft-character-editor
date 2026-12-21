@@ -3,19 +3,23 @@
  * loads and saves it), the 2D view (call-outs and a tag brush on the grid) and the 3D view
  * (the same brush on the model).
  */
-import { SKIN_TAGS, TAG_COLORS, setTag, tagAt, type SkinTag, type SkinTagMap } from '../styler/skinTags';
-import { RESOLUTION_MULTIPLIER, SKIN_SIZE, WORK_SIZE } from '../skin/coordinates';
-import { clientToBlockyCell } from './blockyEditor';
+import { TAG_COLORS, TAG_SIZE, setTag, tagAt, type SkinTag, type SkinTagMap } from '../styler/skinTags';
+import { highlightTexels, traceOutlines } from '../styler/tagHighlight';
+import { requestSkinDisplayRedraw, setSkinDisplayDecorator } from '../viewer/skinDisplayOverlay';
+import { clientToBlockyCell, noteBlockyOverlayPointer } from './blockyEditor';
+
+const DISPLAY_MODES = new Set(['style', '2d', '3d']);
 
 let map: SkinTagMap | null = null;
-let showing = false;
 let brush: SkinTag | null = null;
+let preview: SkinTag | null = null;
 let stroking = false;
 const changeListeners = new Set<() => void>();
 const strokeEndListeners = new Set<() => void>();
 
 function emit(): void {
   changeListeners.forEach((fn) => fn());
+  requestSkinDisplayRedraw();
 }
 
 export function getEditedTagMap(): SkinTagMap | null {
@@ -24,25 +28,21 @@ export function getEditedTagMap(): SkinTagMap | null {
 
 export function setEditedTagMap(next: SkinTagMap | null): void {
   map = next;
+  undoStack.length = 0;
+  redoStack.length = 0;
+  strokeStart = null;
   if (!map) brush = null;
   emit();
 }
 
-/** Call-outs on (also on while the brush is). */
+/** A part is lit up (under the mouse or picked for painting). */
 export function areTagsShown(): boolean {
-  return map != null && (showing || brush != null);
+  return getTagFocus() != null;
 }
 
-export function setTagsShown(on: boolean): void {
-  showing = on;
-  if (!on) brush = null;
-  emit();
-}
-
-/** Label the brush paints, or null when the brush is off. Only in the Me and 2D tabs. */
+/** Label the brush paints, or null when the brush is off. Only in the Me, 2D and 3D tabs. */
 export function getTagBrush(): SkinTag | null {
-  const mode = document.body.dataset.editMode;
-  return map && (mode === 'style' || mode === '2d') ? brush : null;
+  return map && DISPLAY_MODES.has(document.body.dataset.editMode ?? '') ? brush : null;
 }
 
 export function setTagBrush(next: SkinTag | null): void {
@@ -55,64 +55,149 @@ export function onTagEditingChanged(fn: () => void): () => void {
   return () => changeListeners.delete(fn);
 }
 
+/** Part of the skin pixel under the mouse while painting; null when the mouse is off the skin. */
+let underPointer: SkinTag | null = null;
+const pointerListeners = new Set<(tag: SkinTag | null) => void>();
+
+/** The mouse is over skin pixel (x, y), or off the skin (null). */
+export function noteTagUnderPointer(pixel: { x: number; y: number } | null): void {
+  const tag = pixel && map ? tagAt(map, pixel.x, pixel.y) : null;
+  if (tag === underPointer) return;
+  underPointer = tag;
+  pointerListeners.forEach((fn) => fn(tag));
+}
+
+export function onTagUnderPointerChanged(fn: (tag: SkinTag | null) => void): () => void {
+  pointerListeners.add(fn);
+  return () => pointerListeners.delete(fn);
+}
+
 /** A brush stroke finished; the map changed by hand. */
 export function onTagStrokeEnd(fn: () => void): () => void {
   strokeEndListeners.add(fn);
   return () => strokeEndListeners.delete(fn);
 }
 
+/** One brush stroke: the labels before and after. */
+type TagStep = { before: Uint8Array; after: Uint8Array };
+const UNDO_LIMIT = 100;
+const undoStack: TagStep[] = [];
+const redoStack: TagStep[] = [];
+let strokeStart: Uint8Array | null = null;
+
+/** Undo and redo step through part strokes while a part is picked for painting. */
+export function isTagUndoActive(): boolean {
+  return getTagBrush() != null;
+}
+
+export function tagUndoDepth(): { undo: number; redo: number } {
+  return { undo: undoStack.length, redo: redoStack.length };
+}
+
+function applyTagStep(labels: Uint8Array): void {
+  if (!map) return;
+  map.labels.set(labels);
+  emit();
+  strokeEndListeners.forEach((fn) => fn());
+}
+
+export function undoTagStroke(): boolean {
+  const step = undoStack.pop();
+  if (!step) return false;
+  redoStack.push(step);
+  applyTagStep(step.before);
+  return true;
+}
+
+export function redoTagStroke(): boolean {
+  const step = redoStack.pop();
+  if (!step) return false;
+  undoStack.push(step);
+  applyTagStep(step.after);
+  return true;
+}
+
 /** Paint the brush label onto one 64x64 skin pixel. */
 export function tagBrushPaint(skinX: number, skinY: number): void {
   const label = getTagBrush();
   if (!map || !label) return;
+  if (!stroking) strokeStart = new Uint8Array(map.labels);
   stroking = true;
   if (setTag(map, skinX, skinY, label)) emit();
+  noteTagUnderPointer({ x: skinX, y: skinY });
 }
 
 export function tagBrushEnd(): void {
   if (!stroking) return;
   stroking = false;
+  if (map && strokeStart && !strokeStart.every((v, i) => v === map!.labels[i])) {
+    undoStack.push({ before: strokeStart, after: new Uint8Array(map.labels) });
+    if (undoStack.length > UNDO_LIMIT) undoStack.shift();
+    redoStack.length = 0;
+  }
+  strokeStart = null;
   strokeEndListeners.forEach((fn) => fn());
 }
 
-const TINT_MIX = 0.55;
-
-function hexToRgb(hex: string): [number, number, number] {
-  const n = parseInt(hex.slice(1, 7), 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+/** The part being looked at: the chip under the mouse, else the brush label. */
+export function getTagFocus(): SkinTag | null {
+  return map ? preview ?? getTagBrush() : null;
 }
-const TAG_RGB = SKIN_TAGS.map((t) => hexToRgb(TAG_COLORS[t]));
 
-/** Working-res skin pixels tinted with each pixel's label color (for showing tags on the model). */
-export function tintWithTags(data: Uint8ClampedArray): Uint8ClampedArray {
-  const out = new Uint8ClampedArray(data);
-  if (!map) return out;
-  for (let y = 0; y < WORK_SIZE; y++)
-    for (let x = 0; x < WORK_SIZE; x++) {
-      const label = map.labels[Math.floor(y / RESOLUTION_MULTIPLIER) * SKIN_SIZE + Math.floor(x / RESOLUTION_MULTIPLIER)]!;
-      const o = (y * WORK_SIZE + x) * 4;
-      if (label === 0 || out[o + 3] === 0) continue;
-      const rgb = TAG_RGB[label]!;
-      for (let c = 0; c < 3; c++) out[o + c] = Math.round(out[o + c]! * (1 - TINT_MIX) + rgb[c]! * TINT_MIX);
+/** Hovering a part chip shows that part's outline before it's picked. */
+export function setTagFocusPreview(next: SkinTag | null): void {
+  if (preview === next) return;
+  preview = next;
+  emit();
+}
+
+/** The 3D model shows the outlines (display only; the skin canvas is never changed). */
+setSkinDisplayDecorator((data, size) => {
+  const focus = getTagFocus();
+  if (!map || !focus || !DISPLAY_MODES.has(document.body.dataset.editMode ?? '')) return null;
+  return highlightTexels(data, size, map, focus);
+});
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/** The outline layer over the 2D grid, in skin pixel coordinates (one unit per cell). */
+function outlineLayer(grid: HTMLElement): SVGSVGElement {
+  let svg = grid.querySelector<SVGSVGElement>(':scope > svg.creator-tag-outlines');
+  if (!svg) {
+    svg = document.createElementNS(SVG_NS, 'svg');
+    svg.classList.add('creator-tag-outlines');
+    svg.setAttribute('viewBox', `0 0 ${TAG_SIZE} ${TAG_SIZE}`);
+    svg.setAttribute('aria-hidden', 'true');
+    for (const cls of ['halo', 'line']) {
+      const path = document.createElementNS(SVG_NS, 'path');
+      path.classList.add(`creator-tag-outlines-${cls}`);
+      path.setAttribute('vector-effect', 'non-scaling-stroke');
+      svg.append(path);
     }
-  return out;
+    grid.append(svg);
+  }
+  return svg;
 }
 
-/** Mark each 2D grid cell with its label so the stylesheet can draw the call-outs. */
+/**
+ * Show the part being looked at on the 2D grid: its colors stay, a faint grid of lines in the
+ * part's color marks each of its pixels, and one smooth line runs around each connected shape.
+ */
 function paintGridCallouts(grid: HTMLElement): void {
-  const on = areTagsShown();
+  const focus = getTagFocus();
+  const on = focus != null && map != null;
   grid.toggleAttribute('data-skin-tags', on);
   grid.toggleAttribute('data-tag-brush', getTagBrush() != null);
+  if (focus) grid.style.setProperty('--tag-color', TAG_COLORS[focus]);
   grid.querySelectorAll<HTMLElement>('.creator-blocky-cell').forEach((cell) => {
-    const tag = on && map ? tagAt(map, Number(cell.dataset.cx), Number(cell.dataset.cy)) : 'empty';
-    if (tag === 'empty') {
-      if (cell.dataset.tag) delete cell.dataset.tag;
-      return;
-    }
-    if (cell.dataset.tag === tag) return;
-    cell.dataset.tag = tag;
-    cell.style.setProperty('--skin-tag-color', TAG_COLORS[tag]);
+    const inPart = on && map != null && focus != null && tagAt(map, Number(cell.dataset.cx), Number(cell.dataset.cy)) === focus;
+    cell.toggleAttribute('data-tag-mesh', inPart);
   });
+  const d = on && map && focus
+    ? traceOutlines(map, focus).map((loop) => `M${loop.map(([x, y]) => `${x} ${y}`).join('L')}Z`).join('')
+    : '';
+  const svg = outlineLayer(grid);
+  svg.querySelectorAll('path').forEach((path) => path.setAttribute('d', d));
 }
 
 /**
@@ -133,6 +218,18 @@ export function installGridTagging(): () => void {
 
   let down = false;
   let last: { x: number; y: number } | null = null;
+  /** The cell the brush would paint: outlined so it's clear where a click lands. */
+  let hoverCell: HTMLElement | null = null;
+  const markHoverCell = (e: MouseEvent | null) => {
+    const hit = e ? clientToBlockyCell(e.clientX, e.clientY) : null;
+    const el = hit
+      ? grid.querySelector<HTMLElement>(`.creator-blocky-cell[data-cx="${hit.cx}"][data-cy="${hit.cy}"]:not(.creator-blocky-cell--outside)`)
+      : null;
+    if (el === hoverCell) return;
+    hoverCell?.removeAttribute('data-tag-hover');
+    hoverCell = el;
+    hoverCell?.setAttribute('data-tag-hover', '');
+  };
   const paintPoint = (x: number, y: number) => {
     const cell = clientToBlockyCell(x, y);
     if (cell) tagBrushPaint(cell.cx, cell.cy);
@@ -159,9 +256,18 @@ export function installGridTagging(): () => void {
   const onMove = (e: MouseEvent) => {
     if (down) {
       e.stopImmediatePropagation();
+      noteBlockyOverlayPointer(e.clientX, e.clientY);
       paintAt(e);
+      markHoverCell(e);
     } else if (getTagBrush() && document.body.dataset.editMode === '2d' && grid.contains(e.target as Node)) {
       e.stopImmediatePropagation();
+      noteBlockyOverlayPointer(e.clientX, e.clientY);
+      const cell = clientToBlockyCell(e.clientX, e.clientY);
+      noteTagUnderPointer(cell ? { x: cell.cx, y: cell.cy } : null);
+      markHoverCell(e);
+    } else if (document.body.dataset.editMode === '2d') {
+      noteTagUnderPointer(null);
+      markHoverCell(null);
     }
   };
   const onUp = (e: MouseEvent) => {
@@ -170,6 +276,10 @@ export function installGridTagging(): () => void {
     down = false;
     tagBrushEnd();
   };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && brush) setTagBrush(null);
+  };
+  window.addEventListener('keydown', onKey);
   window.addEventListener('mousedown', onDown, true);
   window.addEventListener('mousemove', onMove, true);
   window.addEventListener('mouseup', onUp, true);
@@ -178,6 +288,7 @@ export function installGridTagging(): () => void {
     observer.disconnect();
     offChange();
     cancelAnimationFrame(frame);
+    window.removeEventListener('keydown', onKey);
     window.removeEventListener('mousedown', onDown, true);
     window.removeEventListener('mousemove', onMove, true);
     window.removeEventListener('mouseup', onUp, true);

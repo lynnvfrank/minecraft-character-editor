@@ -106,6 +106,11 @@ export function createEditorToolKeyBindings(
       else performUndo();
       updateAllUndoRedoButtons();
     },
+    y: (e) => {
+      e.preventDefault();
+      performRedo();
+      updateAllUndoRedoButtons();
+    },
     '=': (e) => {
       if (!e.shiftKey) return;
       e.preventDefault();

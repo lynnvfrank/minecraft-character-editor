@@ -15,7 +15,9 @@ import { creatorScope } from './lifecycle';
 import { EDIT_MODE_STYLE } from './api';
 import { onHairBrushModeChanged, registerHairBrushHandlers, setHairBrushMode, getHairBrushMode, type HairBrushMode } from './hairFixBrush';
 import { createPartsSection } from './skinPartsSection';
-import { areTagsShown, onTagEditingChanged, setTagBrush, tintWithTags } from './skinTagEditing';
+import { createMyMesSection } from './myMesSection';
+import { detectSkinTags } from '../styler/skinTags';
+import { getEditedTagMap, setTagBrush } from './skinTagEditing';
 
 const STORAGE_KEY = 'blockygotchi.makeItMe.v1';
 const PREVIEW_DEBOUNCE_MS = 60;
@@ -236,7 +238,7 @@ let activeTarget: ColorTargetKey = 'hair';
 const SHOW_TINTS = false;
 
 /** Me tab sections; the open one sets the camera focus and what the right-side panels edit. */
-export type StyleSection = 'parts' | 'hair' | 'skin' | 'face';
+export type StyleSection = 'mine' | 'parts' | 'hair' | 'skin' | 'face';
 let openSection: StyleSection | null = 'hair';
 const focusListeners = new Set<(section: StyleSection | null) => void>();
 
@@ -321,8 +323,6 @@ export function buildStylePanel(ctx: StylePanelContext): void {
   let fixesKey: string | null = null;
   let fixes: HairFixes = { add: new Set(), remove: new Set() };
   let showHair = false;
-  /** The canvas currently shows the part tints (Parts › switch), not clean pixels. */
-  let tagTintOnCanvas = false;
   const overlayOn = () => showHair || getHairBrushMode() != null;
 
   const status = createEl('div', { className: 'creator-style-status', role: 'status' });
@@ -361,7 +361,7 @@ export function buildStylePanel(ctx: StylePanelContext): void {
     key: StyleSection,
     title: string,
     hint: string,
-    toggle: HTMLInputElement,
+    toggle: HTMLInputElement | null,
     chip: HTMLElement | null,
     ...body: (Node | string)[]
   ): HTMLElement => {
@@ -372,7 +372,7 @@ export function buildStylePanel(ctx: StylePanelContext): void {
       'aria-expanded': 'false',
       title: hint,
     },
-      toggle,
+      ...(toggle ? [toggle] : []),
       createEl('span', { className: 'creator-layers-panel-title creator-panel-title creator-style-card-title' }, title),
       ...(chip ? [chip] : []),
       createEl('span', { className: 'creator-style-card-caret', 'aria-hidden': 'true' }, '▸'),
@@ -381,7 +381,7 @@ export function buildStylePanel(ctx: StylePanelContext): void {
       header,
       createEl('div', { className: 'creator-style-card-body' }, ...body),
     );
-    toggle.addEventListener('click', (e) => e.stopPropagation());
+    toggle?.addEventListener('click', (e) => e.stopPropagation());
     const onHeader = () => openCard(openSection === key ? null : key);
     header.addEventListener('click', onHeader);
     header.addEventListener('keydown', (e) => {
@@ -536,10 +536,6 @@ export function buildStylePanel(ctx: StylePanelContext): void {
     syncFixUi();
     showResult();
   }));
-  creatorScope.track(onTagEditingChanged(() => {
-    if (document.body.dataset.editMode !== EDIT_MODE_STYLE) return;
-    if (areTagsShown() || tagTintOnCanvas) showResult();
-  }));
   registerHairBrushHandlers({
     paint: (x, y) => {
       const mode = getHairBrushMode();
@@ -597,11 +593,37 @@ export function buildStylePanel(ctx: StylePanelContext): void {
     status,
   );
 
+  const hairOptions = () => ({ tolerance: look.tolerance, includeBodyHair: look.bodyHair, hairAdd: fixes.add, hairRemove: fixes.remove });
   const parts = createPartsSection({
     getSkinPath: ctx.getSkinPath,
-    getHairOptions: () => ({ tolerance: look.tolerance, includeBodyHair: look.bodyHair, hairAdd: fixes.add, hairRemove: fixes.remove }),
+    getHairOptions: hairOptions,
+    getCanvasSkin: () => {
+      const c2d = ctx.getSkinCanvas().getContext('2d', { willReadFrequently: true });
+      return c2d ? downsample(c2d.getImageData(0, 0, WORK_SIZE, WORK_SIZE).data) : null;
+    },
   });
-  const partsCard = sectionCard('parts', 'Parts of this skin', 'What each pixel is: skin, hair, eyes, outfit, shoes…', parts.toggle, null, parts.body);
+  const mine = createMyMesSection({
+    getCurrentSkin: () => {
+      syncBaseWithCanvas();
+      const clean = lastStyled ?? baseWork;
+      return clean ? new Uint8ClampedArray(clean) : null;
+    },
+    getCurrentTags: () => getEditedTagMap() ?? (base64 ? detectSkinTags(base64, hairOptions()) : null),
+    openSkin: (data) => {
+      const c2d = ctx.getSkinCanvas().getContext('2d', { willReadFrequently: true });
+      if (!c2d) return;
+      commitPreview(false);
+      const before = new Uint8ClampedArray(c2d.getImageData(0, 0, WORK_SIZE, WORK_SIZE).data);
+      captureBase(data);
+      writeCanvas(data);
+      ctx.pushUndoLoad(before, data);
+      ctx.updateUndoRedoButtons();
+      setStatus('Showing your Me. Change a setting to restyle it.');
+    },
+  });
+  const mineCard = sectionCard('mine', 'My Me\'s', 'Save this skin as a named Me and choose the parts it keeps', null, null, mine.body);
+
+  const partsCard = sectionCard('parts', 'Parts of this skin', 'What each pixel is: skin, hair, eyes, outfit, shoes…', null, null, parts.body);
 
   const hairCard = sectionCard('hair', 'My hair', 'Recolor detected hair, keeping its shading', hairToggle.check, hairToggle.chip,
     createEl('div', { className: 'creator-style-row creator-style-sub' },
@@ -636,7 +658,7 @@ export function buildStylePanel(ctx: StylePanelContext): void {
   );
 
   const panel = createEl('div', { id: 'creator-style-panel', className: 'creator-style-panel', role: 'region', 'aria-label': 'Make it me' },
-    intro, partsCard, hairCard, skinCard, faceCard,
+    intro, mineCard, partsCard, hairCard, skinCard, faceCard,
   );
   host.appendChild(panel);
   syncFaceUi();
@@ -708,13 +730,8 @@ export function buildStylePanel(ctx: StylePanelContext): void {
 
   /** Put the latest styled result on the canvas, tinted where hair was found if the overlay is on. */
   function showResult(): void {
-    if (!lastStyled && (tagTintOnCanvas || areTagsShown())) syncBaseWithCanvas();
-    const clean = lastStyled ?? baseWork;
-    if (!clean) return;
-    if (!lastStyled && !tagTintOnCanvas && !areTagsShown()) return;
-    const hair = overlayOn() && lastStyled ? tintMask(clean, lastHairMask) : clean;
-    tagTintOnCanvas = areTagsShown();
-    writeCanvas(tagTintOnCanvas ? tintWithTags(hair) : hair);
+    if (!lastStyled) return;
+    writeCanvas(overlayOn() ? tintMask(lastStyled, lastHairMask) : lastStyled);
   }
 
   function sameData(a: Uint8ClampedArray, b: Uint8ClampedArray): boolean {
@@ -790,8 +807,7 @@ export function buildStylePanel(ctx: StylePanelContext): void {
   function commitPreview(rebase: boolean): void {
     if (!baseWork || !previewDirty || !lastStyled) return;
     const after = lastStyled;
-    if (overlayOn() || tagTintOnCanvas || !rebase) writeCanvas(after); // never leave the pink overlay or part tints baked in
-    tagTintOnCanvas = false;
+    if (overlayOn() || !rebase) writeCanvas(after); // never leave the pink overlay baked in
     ctx.pushUndoLoad(baseWork, after);
     ctx.updateUndoRedoButtons();
     previewDirty = false;
@@ -804,7 +820,6 @@ export function buildStylePanel(ctx: StylePanelContext): void {
       syncFixUi();
       setStatus('Applied. You can keep tweaking, or undo with Ctrl+Z.');
       if (overlayOn()) void renderPreview();
-      else if (areTagsShown()) showResult();
     }
   }
 
@@ -820,15 +835,8 @@ export function buildStylePanel(ctx: StylePanelContext): void {
     if (detail.mode === EDIT_MODE_STYLE && detail.previousMode !== EDIT_MODE_STYLE) enter();
     else if (detail.previousMode === EDIT_MODE_STYLE && detail.mode !== EDIT_MODE_STYLE) {
       setHairBrushMode(null);
-      setTagBrush(null);
       showHair = false;
       commitPreview(false);
-      // Parts stay shown as call-outs in the 2D tab, but never as tinted pixels on the skin.
-      if (tagTintOnCanvas) {
-        const clean = lastStyled ?? baseWork;
-        if (clean) writeCanvas(clean);
-        tagTintOnCanvas = false;
-      }
     }
   }));
 

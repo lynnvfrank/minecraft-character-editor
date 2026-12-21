@@ -102,6 +102,23 @@ function scheduleTemplateAnimationFrame(): void {
   });
 }
 
+/**
+ * Track the mouse for the part labels (they move aside when pointed at) without running the
+ * grid's paint tools: used while another tool, like the Parts brush, owns the mouse.
+ */
+export function noteBlockyOverlayPointer(clientX: number, clientY: number): void {
+  const gridEl = document.getElementById('creator-blocky-grid');
+  const ctx = activeBlockyContext;
+  if (!gridEl || !ctx) return;
+  const rect = gridEl.getBoundingClientRect();
+  const relX = clientX - rect.left;
+  const relY = clientY - rect.top;
+  const inGrid = relX >= 0 && relX <= rect.width && relY >= 0 && relY <= rect.height;
+  const { w, h } = getBlockyDisplayPixels(gridEl);
+  overlayPointerPx = inGrid ? { x: (relX / rect.width) * w, y: (relY / rect.height) * h } : null;
+  if (ctx.state.showTemplate) renderRulersAndGrid(ctx);
+}
+
 function startLabelFlipTransition(labelKey: string, currentFlipped: boolean): void {
   const nextFlipped = !currentFlipped;
   templateLabelTransitions.set(labelKey, {

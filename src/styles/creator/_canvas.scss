@@ -150,6 +150,8 @@
   top: 0;
   left: 0;
   pointer-events: none;
+  /* The part names and template boxes stay above the Parts outlines and hover box on the grid. */
+  z-index: 5;
 }
 
 .creator-blocky-grid {
@@ -216,17 +218,53 @@
   cursor: not-allowed;
 }
 
-/* Skin tag call-outs (Me tab › Parts): a tint of each pixel's label color over the 2D grid. */
-#creator-blocky-grid[data-skin-tags] .creator-blocky-cell[data-tag] {
+/* Skin tag call-outs (Parts): the colors stay. Each pixel of the part being looked at gets a faint
+   grid line in the part's color, and one smooth line (drawn in an SVG layer) runs around each
+   connected shape, with a dark edge so it shows on any color. */
+#creator-blocky-grid[data-skin-tags] .creator-blocky-cell[data-tag-mesh] {
   position: relative;
 }
-#creator-blocky-grid[data-skin-tags] .creator-blocky-cell[data-tag]::after {
+#creator-blocky-grid[data-skin-tags] .creator-blocky-cell[data-tag-mesh]::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: var(--skin-tag-color);
-  opacity: 0.55;
   pointer-events: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tag-color) 28%, transparent);
+}
+.creator-tag-outlines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 1;
+  display: none;
+}
+#creator-blocky-grid[data-skin-tags] > .creator-tag-outlines {
+  display: block;
+}
+.creator-tag-outlines path {
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.creator-tag-outlines-halo {
+  stroke: rgba(10, 12, 20, 0.6);
+  stroke-width: 4.5px;
+}
+.creator-tag-outlines-line {
+  stroke: var(--tag-color);
+  stroke-width: 2px;
+  filter: drop-shadow(0 0 2px var(--tag-color));
+}
+/* The cell a Parts brush click would paint. */
+#creator-blocky-grid[data-tag-brush] .creator-blocky-cell[data-tag-hover] {
+  position: relative;
+  z-index: 2;
+  outline: 2px solid #fff;
+  outline-offset: -1px;
+  box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.7);
 }
 #creator-blocky-grid[data-tag-brush] {
   cursor: crosshair !important;

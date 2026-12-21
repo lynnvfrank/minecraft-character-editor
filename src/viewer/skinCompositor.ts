@@ -15,6 +15,7 @@ import {
   type LayerKey,
 } from '../skin';
 import type { PreviewPartKey } from './previewPresets';
+import { decorateSkinDisplay, hasSkinDisplayDecorator } from './skinDisplayOverlay';
 
 export type LayerVisibleState = Record<string, boolean>;
 export type LayerPartVisibleState = Record<string, { L?: boolean; R?: boolean }>;
@@ -134,6 +135,15 @@ export function createSkinCompositor() {
   ): THREE.Texture {
     const masked = buildLayerMaskedCanvas(skinCanvas, layerVisible, layerPartVisible, workSize);
     if (!masked) return fallback;
+    if (hasSkinDisplayDecorator()) {
+      const ctx = masked.getContext('2d');
+      const img = ctx?.getImageData(0, 0, workSize, workSize);
+      const decorated = img && decorateSkinDisplay(img.data, workSize);
+      if (ctx && img && decorated) {
+        img.data.set(decorated);
+        ctx.putImageData(img, 0, 0);
+      }
+    }
     if (!maskTexture) maskTexture = createPixelSkinTexture(masked);
     maskTexture.source.data = masked;
     maskTexture.needsUpdate = true;

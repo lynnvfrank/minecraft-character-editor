@@ -33,7 +33,16 @@ import { buildSaveDownloadPanel } from './creator/saveDownloadPanel';
 import { getOutfitsStore } from './state/outfitsStore';
 import { buildArmModelPanel } from './creator/armModelPanel';
 import { buildArmorPanel } from './creator/armorPanel';
-import { installGridTagging } from './creator/skinTagEditing';
+import {
+  installGridTagging,
+  isTagUndoActive,
+  onTagEditingChanged,
+  onTagStrokeEnd,
+  redoTagStroke,
+  tagUndoDepth,
+  undoTagStroke,
+} from './creator/skinTagEditing';
+import { applyWornMe, onWornMeChanged } from './creator/myMesSection';
 import {
   buildStylePanel,
   getStyleTargetColor,
@@ -174,7 +183,10 @@ const wardrobeApi = createWardrobeApi({
   animateModePanelIn: modePanelTransitions.animateModePanelIn,
   animateModePanelOut: modePanelTransitions.animateModePanelOut,
   getFocusedCreationEnabled: () => state.focusedCreationEnabled,
-  finalizeComposite: (data) => styleWithLockedLook(data),
+  finalizeComposite: (data) => {
+    const styled = styleWithLockedLook(data);
+    return applyWornMe(styled ?? data) ?? styled;
+  },
 });
 
 const skinGalleryApi = createSkinGalleryApi({
@@ -257,6 +269,11 @@ function updateCanvasCursor(): void {
 }
 
 function performUndo(): void {
+  if (isTagUndoActive()) {
+    undoTagStroke();
+    updateAllUndoRedoButtons();
+    return;
+  }
   if (!blockyCtx) return;
   noteStyleUndoRedo();
   undo.performUndo({
@@ -268,11 +285,22 @@ function performUndo(): void {
   creatorCanvasSlice.notify();
 }
 
+/** While a part is picked for painting, the buttons reflect the part strokes instead of the skin. */
 function updateAllUndoRedoButtons(): void {
+  if (isTagUndoActive()) {
+    const depth = tagUndoDepth();
+    undo.updateUndoRedoButtons(new Array(depth.undo), new Array(depth.redo));
+    return;
+  }
   undo.updateUndoRedoButtons(state.undoStack, state.redoStack);
 }
 
 function performRedo(): void {
+  if (isTagUndoActive()) {
+    redoTagStroke();
+    updateAllUndoRedoButtons();
+    return;
+  }
   if (!blockyCtx) return;
   noteStyleUndoRedo();
   undo.performRedo({
@@ -406,6 +434,11 @@ function buildCreatorPanels(): void {
   onStyleTargetChanged((hex) => creatorColorSlice.notify({ color: hex }));
   // Locked look toggled or its face finished loading: refresh the outfit shown in the Wardrobe.
   creatorScope.track(onLockedLookChanged(() => {
+    if (state.editMode === 'wardrobe') void wardrobeApi.resolveWardrobeComposite();
+  }));
+  creatorScope.track(onTagEditingChanged(updateAllUndoRedoButtons));
+  creatorScope.track(onTagStrokeEnd(updateAllUndoRedoButtons));
+  creatorScope.track(onWornMeChanged(() => {
     if (state.editMode === 'wardrobe') void wardrobeApi.resolveWardrobeComposite();
   }));
   const panels: CreatorPanel[] = [
