@@ -74,6 +74,7 @@ import type { WardrobeLayerKey } from './creator/wardrobeLayers';
 import { createColorActions, extractColorsFromSkin } from './creator/swatches';
 import { createSkinGalleryApi } from './creator/skinGallery';
 import { creatorScope } from './creator/lifecycle';
+import { buildSkinCheckPanel, isSkinCheckRoute } from './creator/skinCheckPanel';
 import { mountPanels, type CreatorPanel } from './creator/panels';
 
 // --- Imports: events, state, lib, viewer ---
@@ -488,6 +489,18 @@ function buildCreatorPanels(): void {
         }),
     },
     { name: 'skinTagCallouts', mount: (scope) => { scope.track(installGridTagging()); } },
+    {
+      name: 'skinCheck',
+      mount: (scope) =>
+        buildSkinCheckPanel(scope, {
+          getSkinPath: () => creatorCurrentSkinPath,
+          loadSkinFromPath: (path) => skinGalleryApi.loadSkinFromPath(path),
+          tryOnMe: (path) => {
+            location.hash = '#/creator/wardrobe';
+            window.setTimeout(() => void wardrobeApi.selectWardrobeOutfit(path), 0);
+          },
+        }),
+    },
     { name: 'armor', mount: () => buildArmorPanel() },
     { name: 'texturePosition', mount: (scope) => buildTexturePositionPanel(scope) },
     {
@@ -716,6 +729,8 @@ export function getEditMode(): EditMode {
 
 function syncCreatorModeUrl(mode: EditMode): void {
   if (document.body.dataset.route !== 'creator') return;
+  // Checking wardrobe skins keeps its own address while in the 2D and 3D tabs.
+  if (isSkinCheckRoute() && (mode === EDIT_MODE_2D || mode === EDIT_MODE_3D)) return;
   const nextHash = `#/creator/${mode}`;
   if (location.hash.toLowerCase() === nextHash) return;
   history.replaceState(null, '', `${location.pathname}${location.search}${nextHash}`);

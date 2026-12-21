@@ -50,6 +50,34 @@ export interface PartsSection {
 
 const CUSTOM_PARTS_KEY = 'blockygotchi.customParts.v1';
 
+/** The skin check page's handle on the parts of the skin on the canvas. */
+export interface PartsCheck {
+  /** Path of the skin these parts belong to, once its saved parts have loaded (or been detected). */
+  readonly skinPath: string | null;
+  readonly checked: boolean;
+  /** Someone fixed parts by hand since the last save. */
+  readonly hasEdits: boolean;
+  /** Mark the parts checked (or not) and save them with the skin. */
+  setChecked: (checked: boolean) => Promise<void>;
+  /** Save if parts were fixed by hand since the last save (not for parts only detected). */
+  saveIfEdited: () => Promise<void>;
+}
+
+let partsCheck: PartsCheck | null = null;
+const partsCheckListeners = new Set<() => void>();
+
+export function getPartsCheck(): PartsCheck | null {
+  return partsCheck;
+}
+
+/** Notified when the parts load for another skin, are saved, or are marked checked. */
+export function onPartsCheckChanged(fn: () => void): () => void {
+  partsCheckListeners.add(fn);
+  return () => partsCheckListeners.delete(fn);
+}
+
+const notifyPartsCheck = () => partsCheckListeners.forEach((fn) => fn());
+
 /** Ideas for the Add a part field; any other name works too. */
 const PART_SUGGESTIONS = [
   'Brows', 'Shoes', 'Accessory', 'Flowers', 'Freckles', 'Blush', 'Makeup', 'Glasses', 'Earrings',
@@ -257,6 +285,7 @@ export function createPartsSection(deps: PartsSectionDeps): PartsSection {
     palette2d.brushLine,
     palette2d.addRow,
     createEl('div', { className: 'creator-style-actions' }, save2dBtn),
+    createEl('a', { href: '#/skins', className: 'creator-style-hint creator-parts-check-link', title: 'Go through the wardrobe skins one by one and fix their parts' }, 'Check the wardrobe skins →'),
   );
   (document.getElementById('creator-upper-right-panels-root')?.parentElement ?? document.body).appendChild(panel2d);
   const body = createEl('div', { className: 'creator-style-parts' },
@@ -271,6 +300,11 @@ export function createPartsSection(deps: PartsSectionDeps): PartsSection {
   let base: ImageData | null = null;
   let fingerprint: string | null = null;
   let edited = false;
+  let checked = false;
+  /** Set once this skin's parts have loaded or been detected. */
+  let loadedPath: string | null = null;
+  /** Fixed by hand since the last save. */
+  let editedSinceSave = false;
   /** The parts as last saved (or loaded) for this skin; null when they've never been saved. */
   let savedLabels: Uint8Array | null = null;
   let loadToken = 0;
@@ -323,6 +357,8 @@ export function createPartsSection(deps: PartsSectionDeps): PartsSection {
     const hair = deps.getHairOptions();
     setEditedTagMap(detectSkinTags(base, hair));
     edited = false;
+    checked = false;
+    editedSinceSave = false;
     setStatus('Found the parts. Point at each one below to check it.');
     sync();
   };
@@ -338,9 +374,11 @@ export function createPartsSection(deps: PartsSectionDeps): PartsSection {
     const map = getEditedTagMap();
     if (!map || !fingerprint) return;
     const fp = fingerprint;
-    const where = await saveSkinTags(map, fp, edited, await libraryPathFor(fp));
+    const where = await saveSkinTags(map, fp, edited, await libraryPathFor(fp), checked);
     if (fp !== fingerprint) return;
     markSaved();
+    editedSinceSave = false;
+    notifyPartsCheck();
     const file = libraryTagsPath(deps.getSkinPath())?.split('/').pop();
     setStatus(where === 'library' && file ? `Saved with the skin as ${file}.` : 'Saved in this browser.');
     sync();
@@ -352,6 +390,8 @@ export function createPartsSection(deps: PartsSectionDeps): PartsSection {
     const fp = skinFingerprint(next);
     if (fp === fingerprint) return;
     fingerprint = fp;
+    loadedPath = null;
+    notifyPartsCheck();
     if (carry && getEditedTagMap()) {
       savedLabels = null;
       setStatus('Parts kept for the applied look. Save to keep them with it.');
@@ -362,16 +402,21 @@ export function createPartsSection(deps: PartsSectionDeps): PartsSection {
     setStatus('Looking for saved parts…');
     void loadSkinTags(fp, deps.getSkinPath()).then((saved) => {
       if (token !== loadToken) return;
+      loadedPath = deps.getSkinPath();
       if (saved && !saved.stale) {
         setEditedTagMap(saved.map);
         edited = saved.edited;
+        checked = saved.checked;
+        editedSinceSave = false;
         markSaved();
+        notifyPartsCheck();
         setStatus(saved.source === 'library' ? 'Parts loaded from the file saved with this skin.' : 'Parts loaded from this browser.');
         sync();
         return;
       }
       savedLabels = null;
       detect();
+      notifyPartsCheck();
       if (saved?.stale) setStatus('The saved parts were for an older version of this skin, so they were detected again. Save to replace them.');
     });
   };
@@ -402,13 +447,28 @@ export function createPartsSection(deps: PartsSectionDeps): PartsSection {
   creatorScope.track(onTagEditingChanged(sync));
   creatorScope.track(onTagStrokeEnd(() => {
     edited = true;
+    editedSinceSave = true;
+    notifyPartsCheck();
     setStatus(isDirty() ? 'Changed. Save to keep these parts with the skin.' : 'Back to the saved parts.');
     sync();
   }));
+  partsCheck = {
+    get skinPath() { return loadedPath; },
+    get checked() { return checked; },
+    get hasEdits() { return editedSinceSave && isDirty(); },
+    setChecked: async (next) => {
+      if (!getEditedTagMap()) return;
+      checked = next;
+      await save();
+      if (next) setStatus('Checked, and saved with the skin.');
+    },
+    saveIfEdited: async () => { if (editedSinceSave && isDirty()) await save(); },
+  };
   creatorScope.track(() => {
     setTagBrush(null);
     setEditedTagMap(null);
     panel2d.remove();
+    partsCheck = null;
   });
   sync();
 

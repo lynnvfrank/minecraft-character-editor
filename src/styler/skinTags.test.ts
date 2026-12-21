@@ -126,3 +126,12 @@ describe('named parts', () => {
     assert.equal(tagName('custom:Flowers'), 'Flowers');
   });
 });
+
+describe('checked mark', () => {
+  test('survives saving and loading, and is left out until set', () => {
+    const map = createTagMap();
+    assert.equal('checked' in serializeTags(map, 'abc1234', false), false);
+    assert.equal(parseTags(serializeTags(map, 'abc1234', false))!.checked, false);
+    assert.equal(parseTags(serializeTags(map, 'abc1234', true, true))!.checked, true);
+  });
+});

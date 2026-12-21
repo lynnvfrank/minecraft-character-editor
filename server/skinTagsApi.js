@@ -1,6 +1,7 @@
 /**
  * Dev-only endpoint that saves a library skin's tags beside it:
  * POST /api/skin-tags?skin=/wardrobe/skins/NAME.png  (JSON body) → public/wardrobe/skins/NAME.tags.json
+ * GET  /api/skin-tags → which library skins have saved tags, and whether each was edited or checked
  *
  * The dev server listens on the network, so this only accepts requests from this computer,
  * only JSON (a cross-site page can't send that without a CORS preflight the server never
@@ -28,6 +29,7 @@ function isTagsFile(data) {
     typeof data.fingerprint === 'string' &&
     data.fingerprint.length <= 32 &&
     typeof data.edited === 'boolean' &&
+    (data.checked === undefined || typeof data.checked === 'boolean') &&
     data.legend &&
     typeof data.legend === 'object' &&
     Array.isArray(data.rows) &&
@@ -36,12 +38,34 @@ function isTagsFile(data) {
   );
 }
 
+/** `{ "/wardrobe/skins/NAME.png": { edited, checked } }` for every skin with a tags file. */
+function listTags(skinsDir) {
+  const out = {};
+  let files = [];
+  try {
+    files = fs.readdirSync(skinsDir).filter((f) => f.endsWith('.tags.json'));
+  } catch {
+    return out;
+  }
+  for (const file of files) {
+    try {
+      const data = JSON.parse(fs.readFileSync(path.join(skinsDir, file), 'utf8'));
+      if (!isTagsFile(data)) continue;
+      out[`/wardrobe/skins/${file.slice(0, -'.tags.json'.length)}.png`] = { edited: data.edited, checked: data.checked === true };
+    } catch {
+      // Skip a file that can't be read.
+    }
+  }
+  return out;
+}
+
 function createSkinTagsHandler(publicDir) {
   return (req, res, next) => {
     const { pathname, query } = parseUrl(req.url || '', true);
     if (pathname !== '/api/skin-tags') return next();
-    if (req.method !== 'POST') return reply(res, 405, { error: 'POST only' });
     if (!LOOPBACK.has(req.socket.remoteAddress)) return reply(res, 403, { error: 'Only from this computer' });
+    if (req.method === 'GET') return reply(res, 200, listTags(path.join(publicDir, 'wardrobe', 'skins')));
+    if (req.method !== 'POST') return reply(res, 405, { error: 'GET or POST only' });
     if (!String(req.headers['content-type'] || '').startsWith('application/json')) {
       return reply(res, 415, { error: 'JSON only' });
     }

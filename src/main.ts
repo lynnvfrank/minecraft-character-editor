@@ -76,6 +76,7 @@ import {
   getRouteFromMachine as getRoute,
   parseHashToRouteInfo,
 } from './controllers/modes/appModeMachine';
+import { isSkinCheckHash } from './domain/skinCheckRoute';
 import {
   createPreviewRouteController,
 } from './controllers/previewRoute';
@@ -1278,7 +1279,7 @@ async function main(): Promise<void> {
     ARM_MODEL_PATHS[armModelState.getResolved()]
   );
   characterController.loadCharacter(config, skins);
-  if (getRoute() === 'creator') {
+  if (getRoute() === 'creator' && !isSkinCheckHash(location.hash)) {
     await loadSkinFromPath(initialSkin.path);
   }
 

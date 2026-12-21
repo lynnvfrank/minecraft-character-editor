@@ -171,6 +171,8 @@ export interface SkinTagsFile {
   fingerprint: string;
   /** True once someone corrected the detected tags by hand. */
   edited: boolean;
+  /** True once someone looked over every part and marked the skin as checked. */
+  checked?: boolean;
   /** What each letter in `rows` means: a built-in part, or `custom:<name>`. */
   legend: Record<string, SkinTag>;
   /** 64 rows of 64 letters, top row first. */
@@ -180,7 +182,7 @@ export interface SkinTagsFile {
 /** Letters for named parts in saved rows. */
 const CUSTOM_CODES = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789cdgijklnpqrtuvwyz';
 
-export function serializeTags(map: SkinTagMap, fingerprint: string, edited: boolean): SkinTagsFile {
+export function serializeTags(map: SkinTagMap, fingerprint: string, edited: boolean, checked = false): SkinTagsFile {
   const codes = new Map<SkinTag, string>(SKIN_TAGS.map((t) => [t, TAG_CODES[t]]));
   const spare = [...CUSTOM_CODES].filter((c) => ![...codes.values()].includes(c));
   const codeFor = (tag: SkinTag) => {
@@ -198,11 +200,11 @@ export function serializeTags(map: SkinTagMap, fingerprint: string, edited: bool
     rows.push(row);
   }
   const legend = Object.fromEntries([...codes].map(([t, c]) => [c, t])) as Record<string, SkinTag>;
-  return { format: 'blockygotchi-skin-tags', version: 1, fingerprint, edited, legend, rows };
+  return { format: 'blockygotchi-skin-tags', version: 1, fingerprint, edited, ...(checked ? { checked } : {}), legend, rows };
 }
 
 /** Read a saved tags file; null if it isn't one. Unknown letters read as empty. */
-export function parseTags(data: unknown): { map: SkinTagMap; fingerprint: string; edited: boolean } | null {
+export function parseTags(data: unknown): { map: SkinTagMap; fingerprint: string; edited: boolean; checked: boolean } | null {
   if (!data || typeof data !== 'object') return null;
   const file = data as Partial<SkinTagsFile>;
   if (file.format !== 'blockygotchi-skin-tags' || file.version !== 1 || typeof file.fingerprint !== 'string') return null;
@@ -220,7 +222,7 @@ export function parseTags(data: unknown): { map: SkinTagMap; fingerprint: string
     if (typeof row !== 'string' || row.length !== TAG_SIZE) return null;
     for (let x = 0; x < TAG_SIZE; x++) map.labels[y * TAG_SIZE + x] = byCode.get(row[x]!) ?? 0;
   }
-  return { map, fingerprint: file.fingerprint, edited: file.edited === true };
+  return { map, fingerprint: file.fingerprint, edited: file.edited === true, checked: file.checked === true };
 }
 
 /** A box on the sheet: [x0, y0, x1, y1), end exclusive. */

@@ -19,6 +19,22 @@ export interface LoadedTags {
   source: TagsSource;
   /** The saved tags were made for a different version of this skin. */
   stale: boolean;
+  /** Someone looked the parts over and marked them checked. */
+  checked: boolean;
+}
+
+/** What has been saved for each library skin, by skin path. */
+export type LibraryTagStatus = Record<string, { edited: boolean; checked: boolean }>;
+
+/** Which library skins have saved parts (needs the dev server); empty when it can't tell. */
+export async function fetchLibraryTagStatus(): Promise<LibraryTagStatus> {
+  try {
+    const res = await fetch('/api/skin-tags', { cache: 'no-cache' });
+    if (!res.ok || !(res.headers.get('content-type') ?? '').includes('json')) return {};
+    return (await res.json()) as LibraryTagStatus;
+  } catch {
+    return {};
+  }
 }
 
 /** The sidecar file for a library skin, or null for any other skin. */
@@ -61,12 +77,12 @@ async function fetchLibraryTags(tagsPath: string): Promise<ReturnType<typeof par
 /** Saved tags for this skin: this browser's copy for these exact pixels, else the library file. */
 export async function loadSkinTags(fingerprint: string, skinPath: string | null): Promise<LoadedTags | null> {
   const local = parseTags(readBrowserStore()[fingerprint]);
-  if (local) return { map: local.map, edited: local.edited, source: 'browser', stale: false };
+  if (local) return { map: local.map, edited: local.edited, source: 'browser', stale: false, checked: local.checked };
   const tagsPath = libraryTagsPath(skinPath);
   if (!tagsPath) return null;
   const file = await fetchLibraryTags(tagsPath);
   if (!file) return null;
-  return { map: file.map, edited: file.edited, source: 'library', stale: file.fingerprint !== fingerprint };
+  return { map: file.map, edited: file.edited, source: 'library', stale: file.fingerprint !== fingerprint, checked: file.checked };
 }
 
 /** Save tags in this browser, and beside the skin when it is a library skin and the dev server is up. */
@@ -75,8 +91,9 @@ export async function saveSkinTags(
   fingerprint: string,
   edited: boolean,
   skinPath: string | null,
+  checked = false,
 ): Promise<TagsSource> {
-  const file = serializeTags(map, fingerprint, edited);
+  const file = serializeTags(map, fingerprint, edited, checked);
   writeBrowserStore(fingerprint, file);
   if (!libraryTagsPath(skinPath)) return 'browser';
   try {

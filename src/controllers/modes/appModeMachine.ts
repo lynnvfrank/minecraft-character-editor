@@ -3,6 +3,7 @@
  * Mirrors hash routing: home, creator (wardrobe|style|armor|3d|2d), preview, studio.
  */
 
+import { isSkinCheckHash } from '../../domain/skinCheckRoute';
 import { createMachine, createActor, fromCallback } from 'xstate';
 import { isEditMode, type EditMode } from '../../creator/api';
 
@@ -238,6 +239,8 @@ export function parseHashToRouteInfo(): RouteInfo {
   const hash = (location.hash || '#/').toLowerCase().replace(/\/$/, '') || '#/';
   if (hash === '#/preview') return { route: 'preview', creatorMode: null };
   if (hash === '#/studio') return { route: 'studio', creatorMode: null };
+  // Skin check: going through the wardrobe skins' parts in the 2D tab.
+  if (isSkinCheckHash(hash)) return { route: 'creator', creatorMode: '2d' };
   if (hash === '#/creator' || hash.startsWith('#/creator/')) {
     const modeSegment = hash.slice('#/creator/'.length);
     const creatorMode: EditMode = isEditMode(modeSegment) ? modeSegment : 'wardrobe';
