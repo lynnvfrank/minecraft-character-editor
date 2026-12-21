@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { getMinecraftPartFromMeshName, UV_PART_TO_LAYER } from '../skin';
 import { logger } from '../lib';
+import { sampleInsideTriangles } from './centroidUv';
 
 export type TexturePreset = 'clamped' | 'clamped-flip' | 'repeat' | 'repeat-flip';
 export type AlphaMode = 'none' | 'alphaTest' | 'transparent' | 'cutout';
@@ -209,6 +210,7 @@ export function applySkinToModel(
         if (!m) return;
         const mat = m as THREE.MeshPhongMaterial;
         mat.map = texture;
+        sampleInsideTriangles(mat);
 
         switch (alphaMode) {
           case 'alphaTest':

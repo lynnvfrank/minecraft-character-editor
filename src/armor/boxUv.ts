@@ -50,7 +50,8 @@ export function faceAt(net: BoxNet, x: number, y: number): BoxFace | null {
  * Move a texture point from one box net to the same spot of the same face on another
  * (for example from the skin's arm to the armor texture's arm). `face` is the source face; with
  * `mirror` the point lands on the mirrored face, flipped horizontally, as the game draws
- * left limbs.
+ * left limbs. `inset` (pixels) keeps the point that far inside the target face, so a face's edge
+ * never samples the neighbouring face's texels.
  */
 export function remapNetPoint(
   from: BoxNet,
@@ -58,7 +59,8 @@ export function remapNetPoint(
   face: BoxFace,
   x: number,
   y: number,
-  mirror: boolean
+  mirror: boolean,
+  inset = 0
 ): [number, number] {
   const src = netCells(from)[face];
   const dstFace = mirror ? MIRRORED_FACE[face] : face;
@@ -66,8 +68,12 @@ export function remapNetPoint(
   let fu = src.w > 0 ? (x - src.x) / src.w : 0;
   const fv = src.h > 0 ? (y - src.y) / src.h : 0;
   if (mirror) fu = 1 - fu;
-  return [dst.x + fu * dst.w, dst.y + fv * dst.h];
+  const clamp = (v: number, size: number) => (size > 2 * inset ? Math.min(Math.max(v, inset / size), 1 - inset / size) : 0.5);
+  return [dst.x + clamp(fu, dst.w) * dst.w, dst.y + clamp(fv, dst.h) * dst.h];
 }
+
+/** How far inside each face armor UVs stay (pixels): keeps box edges from picking up a neighbour's texels. */
+export const FACE_UV_INSET = 0.02;
 
 export type BoxQuad = {
   face: BoxFace;

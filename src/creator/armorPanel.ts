@@ -1,9 +1,9 @@
 /**
- * Creator.Armor panel: dress the character in armor, trims, an elytra and a shield.
- *
- * One card per slot (accordion, like the Me tab). Each card's switch puts the piece on or takes
- * it off without forgetting the choice; the top card hides all armor at once. The outfit is saved
- * (armor/catalog.ts) and drawn on the 3D character by armor/armorModel.ts.
+ * Creator.Armor panels, laid out like the Wardrobe: the left panel lists the slots (whole set,
+ * helmet, chestplate, leggings, boots, shield), each with a switch that puts the piece on or takes
+ * it off without forgetting the choice. The right column shows the choices for the selected slot,
+ * one box each (type, dye, trim, trim color, glint). The outfit is saved (armor/catalog.ts) and
+ * drawn on the 3D character by armor/armorModel.ts.
  */
 import {
   ARMOR_BASE_URL,
@@ -32,12 +32,12 @@ export type ArmorSection = ArmorSlot | 'shield' | 'all';
 
 const SLOT_TITLES: Record<ArmorSlot, string> = { head: 'Helmet', chest: 'Chestplate', legs: 'Leggings', feet: 'Boots' };
 
-let openSection: ArmorSection | null = null;
+let selectedSection: ArmorSection = 'all';
 const focusListeners = new Set<(section: ArmorSection | null) => void>();
 
-/** The open card while the Armor tab is showing (the camera frames it), else null. */
+/** The selected slot while the Armor tab is showing (the camera frames it), else null. */
 export function getArmorFocus(): ArmorSection | null {
-  return document.body.dataset.editMode === EDIT_MODE_ARMOR ? openSection : null;
+  return document.body.dataset.editMode === EDIT_MODE_ARMOR ? selectedSection : null;
 }
 
 export function onArmorFocusChanged(listener: (section: ArmorSection | null) => void): () => void {
@@ -55,14 +55,22 @@ function icon(path: string | null | undefined, label: string): HTMLElement {
   return createEl('img', { className: 'creator-armor-icon', src: ARMOR_BASE_URL + path, alt: '', title: label, draggable: 'false' });
 }
 
+/** A right-column box, styled like the Wardrobe's library panels. */
+function box(title: string | (string | Node)[], ...body: Node[]): HTMLElement {
+  return createEl('div', { className: 'creator-armor-box' },
+    createEl('div', { className: 'creator-wardrobe-library-header creator-armor-box-header' }, ...(typeof title === 'string' ? [title] : title)),
+    ...body
+  );
+}
+
 type PickOption<T extends string> = { value: T; name: string; content: Node };
 
 /**
- * A labeled row of pick buttons. The label shows the chosen name; hovering (or tabbing to) a
- * button shows its name there and tries it on the character until the pointer leaves, and a
- * click keeps it. `apply` makes the change on whichever outfit it is given.
+ * A box of pick buttons. The header shows the chosen name; hovering (or tabbing to) a button
+ * shows its name there and tries it on the character until the pointer leaves, and a click keeps
+ * it. `apply` makes the change on whichever outfit it is given.
  */
-function pickField<T extends string>(
+function pickBox<T extends string>(
   title: string,
   options: PickOption<T>[],
   selected: T | null,
@@ -101,10 +109,7 @@ function pickField<T extends string>(
   grid.addEventListener('focusout', (e) => {
     if (!grid.contains(e.relatedTarget as Node | null)) restore();
   });
-  return createEl('div', { className: 'creator-armor-field' },
-    createEl('div', { className: 'creator-armor-field-label' }, title, valueEl),
-    grid
-  );
+  return box([title, valueEl], grid);
 }
 
 function dyeSwatch(hex: string): HTMLElement {
@@ -117,26 +122,29 @@ function noneMark(): HTMLElement {
   return createEl('span', { className: 'creator-armor-none', 'aria-hidden': 'true' }, '∅');
 }
 
-function labeled(title: string, ...body: Node[]): HTMLElement {
-  return createEl('div', { className: 'creator-armor-field' },
-    createEl('div', { className: 'creator-armor-field-label' }, title),
-    ...body
-  );
+function checkRow(label: string, checked: boolean, onChange: (on: boolean) => void): HTMLElement {
+  const input = createEl('input', { type: 'checkbox' });
+  input.checked = checked;
+  input.addEventListener('change', () => onChange(input.checked));
+  return createEl('label', { className: 'creator-armor-check' }, input, label);
 }
 
-function checkRow(label: string, checked: boolean, onChange: (on: boolean) => void): HTMLElement {
-  const box = createEl('input', { type: 'checkbox' });
-  box.checked = checked;
-  box.addEventListener('change', () => onChange(box.checked));
-  return createEl('label', { className: 'creator-armor-check' }, box, label);
+function actionButton(label: string, onClick: () => void, title?: string): HTMLButtonElement {
+  const b = createEl('button', { type: 'button', className: 'creator-tools-panel-btn', title: title ?? label }, label);
+  b.addEventListener('click', onClick);
+  return b;
 }
 
 export function buildArmorPanel(): void {
   const host = document.getElementById('creator-upper-left-panels');
-  if (!host) return;
+  const rightHost = document.getElementById('creator-upper-right-panels-root')?.parentElement;
+  if (!host || !rightHost) return;
   document.getElementById('creator-armor-panel')?.remove();
-  const panel = createEl('div', { id: 'creator-armor-panel', className: 'creator-armor-panel creator-mode-panel-hidden', 'aria-label': 'Armor' });
+  document.getElementById('creator-armor-choices')?.remove();
+  const panel = createEl('div', { id: 'creator-armor-panel', className: 'creator-wardrobe-parts-panel creator-wardrobe-parts-panel-tree creator-armor-panel creator-mode-panel-hidden', 'aria-label': 'Armor' });
+  const choices = createEl('div', { id: 'creator-armor-choices', className: 'creator-armor-choices creator-mode-panel-hidden', 'aria-label': 'Armor choices' });
   host.appendChild(panel);
+  rightHost.appendChild(choices);
 
   creatorModeSlice.subscribe((detail) => {
     if (detail.mode === EDIT_MODE_ARMOR || detail.previousMode === EDIT_MODE_ARMOR) emitFocus();
@@ -144,68 +152,111 @@ export function buildArmorPanel(): void {
 
   void loadArmorManifest().then((manifest) => {
     if (!manifest.available) {
-      panel.appendChild(
-        createEl('section', { className: 'creator-style-card' },
-          createEl('span', { className: 'creator-layers-panel-title creator-panel-title' }, 'Armor'),
-          createEl('p', { className: 'creator-style-intro' },
-            'Armor uses the textures from your own Minecraft (1.21.2 or newer). Install it, or set MC_JAR to its .jar, then run npm run dev again.'
-          )
+      panel.append(
+        createEl('div', { className: 'creator-wardrobe-library-header' }, 'Armor'),
+        createEl('p', { className: 'creator-style-intro' },
+          'Armor uses the textures from your own Minecraft (1.21.2 or newer). Install it, or set MC_JAR to its .jar, then run npm run dev again.'
         )
       );
       return;
     }
-    const render = () => renderPanel(panel, manifest);
+    const render = () => {
+      renderSlots(panel, manifest, render);
+      renderChoices(choices, manifest);
+    };
     render();
     armorLoadoutSlice.subscribe(render);
   });
 }
 
-function renderPanel(panel: HTMLElement, manifest: AvailableManifest): void {
+function currentIcon(manifest: AvailableManifest, loadout: ArmorLoadout, section: ArmorSection): string | null {
+  if (section === 'all' || section === 'shield') return null;
+  const look = loadout[section];
+  if (section === 'chest' && look.material === ELYTRA) return manifest.elytra?.icon ?? null;
+  return manifest.materials.find((m) => m.id === look.material)?.icons[SLOT_PIECE[section]] ?? null;
+}
+
+/**
+ * Left panel: the slot list, laid out like the Wardrobe tree. "Full outfit" holds the four armor
+ * slots (indented); the shield sits beside it. Each row's checkbox, inside the row, puts that piece
+ * on or takes it off; clicking anywhere else on the row selects it.
+ */
+function renderSlots(panel: HTMLElement, manifest: AvailableManifest, rerender: () => void): void {
   const loadout = getArmorLoadout();
-  const scroll = panel.scrollTop;
   panel.replaceChildren();
 
-  const card = (key: ArmorSection, title: string, worn: HTMLInputElement | null, headerIcon: HTMLElement | null, ...body: Node[]) => {
-    const header = createEl('div', { className: 'creator-style-card-header', role: 'button', tabindex: '0', 'aria-expanded': String(openSection === key) },
-      ...(worn ? [worn] : []),
-      createEl('span', { className: 'creator-layers-panel-title creator-panel-title creator-style-card-title' }, title),
-      ...(headerIcon ? [headerIcon] : []),
-      createEl('span', { className: 'creator-style-card-caret', 'aria-hidden': 'true' }, '▸')
+  const row = (section: ArmorSection, title: string, depth: number, on: boolean, setOn: (l: ArmorLoadout, on: boolean) => void, wornLabel: string) => {
+    const worn = createEl('input', { type: 'checkbox', className: 'creator-armor-worn', 'aria-label': wornLabel, title: on ? 'Take it off' : 'Put it on' });
+    worn.checked = on;
+    worn.addEventListener('click', (e) => e.stopPropagation());
+    worn.addEventListener('keydown', (e) => e.stopPropagation());
+    worn.addEventListener('change', () => updateArmorLoadout((l) => setOn(l, worn.checked)));
+    const selected = selectedSection === section;
+    const iconPath = currentIcon(manifest, loadout, section);
+    const pill = createEl('div', {
+      className: `creator-wardrobe-parts-btn creator-armor-slot${selected ? ' active' : ''}${on ? '' : ' off'}`,
+      role: 'button',
+      tabindex: '0',
+      title,
+      'aria-pressed': String(selected),
+    },
+      worn,
+      createEl('span', { className: 'creator-wardrobe-layer-label' }, title),
+      ...(iconPath ? [createEl('span', { className: 'creator-wardrobe-layer-icons', 'aria-hidden': 'true' }, icon(iconPath, title))] : [])
     );
-    const el = createEl('section', { className: `creator-style-card${openSection === key ? ' open' : ''}`, 'data-section': key, 'aria-label': title },
-      header,
-      createEl('div', { className: 'creator-style-card-body' }, ...body)
-    );
-    worn?.addEventListener('click', (e) => e.stopPropagation());
-    const toggleOpen = () => {
-      openSection = openSection === key ? null : key;
-      renderPanel(panel, manifest);
+    const select = () => {
+      if (selectedSection === section) return;
+      selectedSection = section;
+      rerender();
       emitFocus();
     };
-    header.addEventListener('click', toggleOpen);
-    header.addEventListener('keydown', (e) => {
-      if (e.target !== header) return;
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        toggleOpen();
-      }
+    pill.addEventListener('click', select);
+    pill.addEventListener('keydown', (e) => {
+      if (e.target !== pill || (e.key !== 'Enter' && e.key !== ' ')) return;
+      e.preventDefault();
+      select();
     });
-    return el;
+    const r = createEl('div', { className: 'creator-wardrobe-layer-row' },
+      createEl('span', { className: 'creator-wardrobe-layer-caret creator-wardrobe-layer-caret-placeholder', 'aria-hidden': 'true' }, ' '),
+      pill
+    );
+    r.style.setProperty('--depth', String(depth));
+    return r;
   };
 
-  const wornSwitch = (label: string, on: boolean, set: (on: boolean) => void) => {
-    const box = createEl('input', { type: 'checkbox', 'aria-label': label, title: on ? 'Take it off' : 'Put it on' });
-    box.checked = on;
-    box.addEventListener('change', () => updateArmorLoadout(() => set(box.checked)));
-    return box;
-  };
+  panel.append(
+    createEl('div', { className: 'creator-layers-panel-title creator-panel-title' }, 'Armor'),
+    createEl('div', { className: 'creator-wardrobe-parts-tree', role: 'tree', 'aria-label': 'Armor pieces' },
+      row('all', 'Full outfit', 0, loadout.show, (l, on) => (l.show = on), 'Show armor'),
+      createEl('div', { className: 'creator-wardrobe-layer-children' },
+        ...ARMOR_SLOTS.map((slot) => {
+          const title = slot === 'chest' && loadout.chest.material === ELYTRA ? 'Elytra' : SLOT_TITLES[slot];
+          return row(slot, title, 1, loadout[slot].on, (l, on) => {
+            l[slot].on = on;
+            if (on) l.show = true;
+          }, `Wear ${title.toLowerCase()}`);
+        })
+      ),
+      row('shield', 'Shield', 0, loadout.shield.on, (l, on) => {
+        l.shield.on = on;
+        if (on) l.show = true;
+      }, 'Hold shield')
+    )
+  );
+}
 
-  const fullSetMaterials = manifest.materials.filter((m) => m.pieces.length === 4);
-  const allOn = ARMOR_SLOTS.every((s) => loadout[s].on);
-  panel.appendChild(
-    card('all', 'Armor', wornSwitch('Show armor', loadout.show, (on) => (loadout.show = on)), null,
-      createEl('p', { className: 'creator-style-intro' }, 'Try on armor the way it looks in game. The switch hides all of it; each piece has its own switch too.'),
-      pickField('Full set', fullSetMaterials.map((m) => ({ value: m.id, name: displayName(m.id), content: icon(m.icons.chestplate, displayName(m.id)) })),
+/** Right column: one box per choice for the selected slot. */
+function renderChoices(choices: HTMLElement, manifest: AvailableManifest): void {
+  const loadout = getArmorLoadout();
+  const scroll = choices.scrollTop;
+  const boxes = selectedSection === 'all' ? wholeSetBoxes() : selectedSection === 'shield' ? shieldBoxes() : slotBoxes(selectedSection);
+  choices.replaceChildren(...boxes);
+  choices.scrollTop = scroll;
+
+  function wholeSetBoxes(): HTMLElement[] {
+    const fullSetMaterials = manifest.materials.filter((m) => m.pieces.length === 4);
+    return [
+      pickBox('Full set', fullSetMaterials.map((m) => ({ value: m.id, name: displayName(m.id), content: icon(m.icons.chestplate, displayName(m.id)) })),
         ARMOR_SLOTS.every((s) => loadout[s].material === loadout.head.material) ? loadout.head.material : null,
         (l, id) => {
           l.show = true;
@@ -215,32 +266,58 @@ function renderPanel(panel: HTMLElement, manifest: AvailableManifest): void {
           }
         }
       ),
-      createEl('div', { className: 'creator-armor-actions' },
-        actionButton(allOn ? 'Take all off' : 'Put all on', () => updateArmorLoadout((l) => {
-          for (const s of ARMOR_SLOTS) l[s].on = !allOn;
-          if (!allOn) l.show = true;
-        })),
-        actionButton('Same trim everywhere', () => updateArmorLoadout((l) => {
-          const source = ARMOR_SLOTS.map((s) => l[s].trim).find((t) => t) ?? null;
-          for (const s of ARMOR_SLOTS) if (l[s].material !== ELYTRA) l[s].trim = source ? { ...source } : null;
-        }), 'Copy the first trim you picked onto every piece')
-      ),
-      createEl('p', { className: 'creator-style-hint' }, `Textures from your Minecraft ${manifest.source.replace(/\.jar$/, '')}.`)
-    )
-  );
+      ...wholeSetTrimBoxes(),
+      box('Textures', createEl('p', { className: 'creator-style-hint' }, `From your Minecraft ${manifest.source.replace(/\.jar$/, '')}.`)),
+    ];
+  }
 
-  for (const slot of ARMOR_SLOTS) panel.appendChild(slotCard(slot));
-  panel.appendChild(shieldCard());
-  panel.scrollTop = scroll;
+  /**
+   * Trim and trim color for every armor piece at once (not an elytra). The header names the
+   * shared choice when all pieces agree, and is blank when they differ.
+   */
+  function wholeSetTrimBoxes(): HTMLElement[] {
+    const pieces = ARMOR_SLOTS.filter((s) => loadout[s].material !== ELYTRA);
+    const same = <T,>(get: (p: PieceLook) => T) => {
+      const values = pieces.map((s) => get(loadout[s]));
+      return values.every((v) => v === values[0]) ? values[0] : undefined;
+    };
+    const sharedPattern = same((p) => p.trim?.pattern ?? '');
+    const sharedColor = same((p) => p.trim?.material ?? null);
+    const fallbackColor = pieces.map((s) => loadout[s].trim?.material).find(Boolean) ?? manifest.trimMaterials[0]?.id ?? 'iron';
+    const everyPiece = (l: ArmorLoadout, edit: (p: PieceLook) => void) => {
+      l.show = true;
+      for (const s of ARMOR_SLOTS) {
+        if (l[s].material === ELYTRA) continue;
+        edit(l[s]);
+        l[s].on = true;
+      }
+    };
+    const patterns: PickOption<string>[] = [{ value: '', name: 'No trim', content: noneMark() }].concat(
+      manifest.trimPatterns.map((p) => ({ value: p.id, name: displayName(p.id), content: icon(p.icon, displayName(p.id)) }))
+    );
+    const boxes = [
+      pickBox('Trim on every piece', patterns, sharedPattern ?? null, (l, id) => everyPiece(l, (p) => {
+        p.trim = id ? { pattern: id, material: sharedColor ?? fallbackColor } : null;
+      })),
+    ];
+    if (pieces.some((s) => loadout[s].trim)) {
+      boxes.push(
+        pickBox('Trim color on every piece', manifest.trimMaterials.map((m) => ({ value: m.id, name: displayName(m.id), content: icon(m.icon, displayName(m.id)) })),
+          sharedColor ?? null,
+          (l, id) => everyPiece(l, (p) => { if (p.trim) p.trim.material = id; })
+        )
+      );
+    }
+    return boxes;
+  }
 
-  function slotCard(slot: ArmorSlot): HTMLElement {
+  function slotBoxes(slot: ArmorSlot): HTMLElement[] {
     const look = loadout[slot];
     const piece = SLOT_PIECE[slot];
     const isElytra = slot === 'chest' && look.material === ELYTRA;
     const materials = manifest.materials.filter((m) => m.pieces.includes(piece));
     const options: PickOption<string>[] = materials.map((m) => ({ value: m.id, name: displayName(m.id), content: icon(m.icons[piece], displayName(m.id)) }));
     if (slot === 'chest' && manifest.elytra) options.push({ value: ELYTRA, name: 'Elytra', content: icon(manifest.elytra.icon, 'Elytra') });
-    const current = isElytra ? manifest.elytra?.icon : materials.find((m) => m.id === look.material)?.icons[piece];
     /** Change this piece (and make sure it is worn and shown) on outfit `l`. */
     const change = (l: ArmorLoadout, edit: (p: PieceLook) => void) => {
       edit(l[slot]);
@@ -249,46 +326,37 @@ function renderPanel(panel: HTMLElement, manifest: AvailableManifest): void {
     };
     const set = (edit: (p: PieceLook) => void) => updateArmorLoadout((l) => change(l, edit));
 
-    const body: Node[] = [
-      pickField(slot === 'chest' ? 'Chestplate or elytra' : SLOT_TITLES[slot], options, look.material, (l, id) => change(l, (p) => (p.material = id))),
+    const boxes = [
+      pickBox(slot === 'chest' ? 'Chestplate or elytra' : SLOT_TITLES[slot], options, look.material, (l, id) => change(l, (p) => (p.material = id))),
     ];
-    const mat = manifest.materials.find((m) => m.id === look.material);
-    const dyeLayer = mat?.humanoid.find((l) => l.dye);
+    const dyeLayer = manifest.materials.find((m) => m.id === look.material)?.humanoid.find((l) => l.dye);
     if (dyeLayer) {
       const color = createEl('input', { type: 'color', title: 'Leather color' });
       color.value = look.dye ?? dyeLayer.dye!;
       color.addEventListener('change', () => set((p) => (p.dye = color.value)));
-      const reset = actionButton('Undyed', () => set((p) => (p.dye = null)));
-      body.push(labeled('Dye', createEl('div', { className: 'creator-style-row' }, color, reset)));
+      boxes.push(box('Dye', createEl('div', { className: 'creator-style-row' }, color, actionButton('Undyed', () => set((p) => (p.dye = null))))));
     }
-    if (!isElytra) body.push(trimFields(look, change));
-    body.push(checkRow('Enchanted (glint)', look.glint, (on) => set((p) => (p.glint = on))));
-
-    const title = isElytra ? 'Elytra' : SLOT_TITLES[slot];
-    return card(slot, title, wornSwitch(`Wear ${title.toLowerCase()}`, look.on, (on) => (loadout[slot].on = on)), icon(current, title), ...body);
-  }
-
-  function trimFields(look: PieceLook, change: (l: ArmorLoadout, edit: (p: PieceLook) => void) => void): HTMLElement {
-    const patterns: PickOption<string>[] = [{ value: '', name: 'No trim', content: noneMark() }].concat(
-      manifest.trimPatterns.map((p) => ({ value: p.id, name: displayName(p.id), content: icon(p.icon, displayName(p.id)) }))
-    );
-    const fields = createEl('div', { className: 'creator-armor-fieldset' },
-      pickField('Trim', patterns, look.trim?.pattern ?? '', (l, id) => change(l, (p) => {
-        p.trim = id ? { pattern: id, material: p.trim?.material ?? manifest.trimMaterials[0]?.id ?? 'iron' } : null;
-      }))
-    );
-    if (look.trim) {
-      fields.appendChild(
-        pickField('Trim color', manifest.trimMaterials.map((m) => ({ value: m.id, name: displayName(m.id), content: icon(m.icon, displayName(m.id)) })),
-          look.trim.material,
-          (l, id) => change(l, (p) => { if (p.trim) p.trim.material = id; })
-        )
+    if (!isElytra) {
+      const patterns: PickOption<string>[] = [{ value: '', name: 'No trim', content: noneMark() }].concat(
+        manifest.trimPatterns.map((p) => ({ value: p.id, name: displayName(p.id), content: icon(p.icon, displayName(p.id)) }))
       );
+      boxes.push(pickBox('Trim', patterns, look.trim?.pattern ?? '', (l, id) => change(l, (p) => {
+        p.trim = id ? { pattern: id, material: p.trim?.material ?? manifest.trimMaterials[0]?.id ?? 'iron' } : null;
+      })));
+      if (look.trim) {
+        boxes.push(
+          pickBox('Trim color', manifest.trimMaterials.map((m) => ({ value: m.id, name: displayName(m.id), content: icon(m.icon, displayName(m.id)) })),
+            look.trim.material,
+            (l, id) => change(l, (p) => { if (p.trim) p.trim.material = id; })
+          )
+        );
+      }
     }
-    return fields;
+    boxes.push(box('Glint', checkRow('Enchanted', look.glint, (on) => set((p) => (p.glint = on)))));
+    return boxes;
   }
 
-  function shieldCard(): HTMLElement {
+  function shieldBoxes(): HTMLElement[] {
     const s = loadout.shield;
     const change = (l: ArmorLoadout, edit: (sh: ArmorLoadout['shield']) => void) => {
       edit(l.shield);
@@ -300,8 +368,8 @@ function renderPanel(panel: HTMLElement, manifest: AvailableManifest): void {
       ...(none ? [{ value: '' as const, name: none, content: noneMark() }] : []),
       ...DYE_IDS.map((d) => ({ value: d, name: displayName(d), content: dyeSwatch(DYE_COLORS[d]) })),
     ];
-    const body: Node[] = [
-      pickField('Banner', dyeOptions('Plain wood'), s.base ?? '', (l, d) => change(l, (sh) => (sh.base = d || null))),
+    const boxes = [
+      pickBox('Banner', dyeOptions('Plain wood'), s.base ?? '', (l, d) => change(l, (sh) => (sh.base = d || null))),
     ];
     if (s.base) {
       const select = createEl('select', { className: 'creator-armor-select', 'aria-label': 'Banner pattern' },
@@ -310,18 +378,12 @@ function renderPanel(panel: HTMLElement, manifest: AvailableManifest): void {
       );
       select.value = s.pattern ?? '';
       select.addEventListener('change', () => set((sh) => (sh.pattern = select.value || null)));
-      body.push(labeled('Pattern', select));
+      boxes.push(box('Pattern', select));
       if (s.pattern) {
-        body.push(pickField('Pattern color', dyeOptions(null), s.patternColor, (l, d) => change(l, (sh) => (sh.patternColor = d as DyeId))));
+        boxes.push(pickBox('Pattern color', dyeOptions(null), s.patternColor, (l, d) => change(l, (sh) => (sh.patternColor = d as DyeId))));
       }
     }
-    body.push(checkRow('Enchanted (glint)', s.glint, (on) => set((sh) => (sh.glint = on))));
-    return card('shield', 'Shield', wornSwitch('Hold shield', s.on, (on) => (loadout.shield.on = on)), null, ...body);
+    boxes.push(box('Glint', checkRow('Enchanted', s.glint, (on) => set((sh) => (sh.glint = on)))));
+    return boxes;
   }
-}
-
-function actionButton(label: string, onClick: () => void, title?: string): HTMLButtonElement {
-  const b = createEl('button', { type: 'button', className: 'creator-tools-panel-btn', title: title ?? label }, label);
-  b.addEventListener('click', onClick);
-  return b;
 }

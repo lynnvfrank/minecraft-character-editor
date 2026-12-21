@@ -16,7 +16,8 @@
  * raycasts (painting goes through to the skin) and cast shadows.
  */
 import * as THREE from 'three';
-import { boxQuads, faceAt, remapNetPoint, type BoxFace, type BoxNet } from './boxUv';
+import { sampleInsideTriangles } from '../viewer/centroidUv';
+import { FACE_UV_INSET, boxQuads, faceAt, remapNetPoint, type BoxFace, type BoxNet } from './boxUv';
 import {
   ELYTRA,
   SLOT_PIECE,
@@ -259,6 +260,19 @@ function getRig(model: THREE.Object3D): RigInfo | null {
   return rig;
 }
 
+/**
+ * True for a zero-area triangle (the skin mesh has a few along its seams). Its corners can follow
+ * different bones, so on a moving character it opens into a long sliver; on armor, whose texture
+ * is mostly see-through, that shows as a thin dotted line through the air.
+ */
+function isSliver(pos: THREE.BufferAttribute, bind: THREE.Matrix4, start: number): boolean {
+  const a = new THREE.Vector3().fromBufferAttribute(pos, start).applyMatrix4(bind);
+  const b = new THREE.Vector3().fromBufferAttribute(pos, start + 1).applyMatrix4(bind).sub(a);
+  const c = new THREE.Vector3().fromBufferAttribute(pos, start + 2).applyMatrix4(bind).sub(a);
+  const longest = Math.max(b.lengthSq(), c.lengthSq(), c.clone().sub(b).lengthSq());
+  return longest === 0 || b.cross(c).length() / 2 < 1e-4 * longest;
+}
+
 /** Armor geometry for a slot: the slot's skin parts grown and re-textured (see file comment). */
 function pieceGeometry(rig: RigInfo, slot: ArmorSlot): THREE.BufferGeometry {
   const cachedGeo = rig.pieceGeometry.get(slot);
@@ -270,7 +284,8 @@ function pieceGeometry(rig: RigInfo, slot: ArmorSlot): THREE.BufferGeometry {
   const uv = g.attributes.uv as THREE.BufferAttribute;
   const si = g.attributes.skinIndex as THREE.BufferAttribute;
   const sw = g.attributes.skinWeight as THREE.BufferAttribute;
-  const count = parts.reduce((s, part) => s + rig.tris[part].length * 3, 0);
+  const flat = (start: number) => isSliver(pos, rig.mesh.bindMatrix, start);
+  const count = parts.reduce((s, part) => s + rig.tris[part].filter((t) => !flat(t.start)).length * 3, 0);
   const outPos = new Float32Array(count * 3);
   const outNrm = new Float32Array(count * 3);
   const outUv = new Float32Array(count * 2);
@@ -291,6 +306,7 @@ function pieceGeometry(rig: RigInfo, slot: ArmorSlot): THREE.BufferGeometry {
     const shift = rig.slim && outward ? f.left.clone().multiplyScalar(outward * 0.5 * rig.unit) : null;
     const center = shift ? f.center.clone().add(shift) : f.center;
     for (const { start, face } of rig.tris[part]) {
+      if (flat(start)) continue;
       for (let k = 0; k < 3; k++) {
         const i = start + k;
         p.fromBufferAttribute(pos, i).applyMatrix4(rig.mesh.bindMatrix);
@@ -301,7 +317,7 @@ function pieceGeometry(rig: RigInfo, slot: ArmorSlot): THREE.BufferGeometry {
         p.copy(center).addScaledVector(f.left, a).addScaledVector(f.up, b).addScaledVector(f.front, c).applyMatrix4(bindInv);
         outPos.set([p.x, p.y, p.z], o * 3);
         outNrm.set([nrm.getX(i), nrm.getY(i), nrm.getZ(i)], o * 3);
-        const [x, y] = remapNetPoint(skinNet, target.net, face, uv.getX(i) * 64, (1 - uv.getY(i)) * 64, target.mirror);
+        const [x, y] = remapNetPoint(skinNet, target.net, face, uv.getX(i) * 64, (1 - uv.getY(i)) * 64, target.mirror, FACE_UV_INSET);
         outUv.set([x / 64, 1 - y / 32], o * 2);
         outSi.set([si.getX(i), si.getY(i), si.getZ(i), si.getW(i)], o * 4);
         outSw.set([sw.getX(i), sw.getY(i), sw.getZ(i), sw.getW(i)], o * 4);
@@ -375,11 +391,13 @@ function modelBoxesGeometry(
       const normal = new THREE.Vector3().subVectors(corners[1]!, corners[0]!).cross(new THREE.Vector3().subVectors(corners[2]!, corners[0]!));
       const order = normal.dot(outward) >= 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
       const meshNormal = outward.normalize().applyMatrix3(normalMatrix).normalize();
+      const uvCenter = q.uvs.reduce((s, t) => [s[0]! + t[0] / 4, s[1]! + t[1] / 4], [0, 0]);
+      const insetUv = (t: number, c: number) => (Math.abs(t - c) > FACE_UV_INSET ? t + Math.sign(c - t) * FACE_UV_INSET : c);
       for (const k of order) {
         const v = corners[k]!.clone().applyMatrix4(bindInv);
         positions.push(v.x, v.y, v.z);
         normals.push(meshNormal.x, meshNormal.y, meshNormal.z);
-        uvs.push(q.uvs[k]![0] / texSize[0], 1 - q.uvs[k]![1] / texSize[1]);
+        uvs.push(insetUv(q.uvs[k]![0], uvCenter[0]!) / texSize[0], 1 - insetUv(q.uvs[k]![1], uvCenter[1]!) / texSize[1]);
       }
     }
   }
@@ -473,6 +491,7 @@ function makeMesh(rig: RigInfo, geo: THREE.BufferGeometry, tex: THREE.Texture, c
 }
 
 function finishMesh(rig: RigInfo, geo: THREE.BufferGeometry, mat: THREE.Material): THREE.SkinnedMesh {
+  sampleInsideTriangles(mat);
   const mesh = new THREE.SkinnedMesh(geo, mat);
   mesh.name = ARMOR_GROUP_NAME;
   mesh.userData.ownMaterial = true;
@@ -527,11 +546,24 @@ function pieceLayers(manifest: AvailableManifest, slot: ArmorSlot, look: PieceLo
   return layers;
 }
 
-type Attached = { key: string; group: THREE.Group; token: number };
-const attached = new WeakMap<THREE.Object3D, Attached>();
-let buildToken = 0;
+const WORN_SLOTS = ['head', 'chest', 'legs', 'feet', 'shield'] as const;
+type WornSlot = (typeof WORN_SLOTS)[number];
 
-function disposeGroup(group: THREE.Group): void {
+/** How many built pieces to keep around per character so hovering back to one is instant. */
+const SPARE_LIMIT = 48;
+
+type SlotState = { shown: string; wanted: string };
+type Attached = {
+  root: THREE.Group;
+  slim: boolean;
+  slots: Record<WornSlot, SlotState>;
+  /** Built pieces by key, most recently used last; includes the ones being shown. */
+  built: Map<string, THREE.Group>;
+  building: Set<string>;
+};
+const attached = new WeakMap<THREE.Object3D, Attached>();
+
+function disposeGroup(group: THREE.Object3D): void {
   group.removeFromParent();
   group.traverse((obj) => {
     const m = obj as THREE.Mesh;
@@ -544,36 +576,88 @@ function disposeGroup(group: THREE.Group): void {
   });
 }
 
+/** The key of what `slot` should show; '' when nothing is worn there. */
+function slotKey(loadout: ArmorLoadout, slot: WornSlot, slim: boolean): string {
+  const look = loadout[slot];
+  if (!look.on) return '';
+  return `${slot}:${slim ? 'slim' : 'wide'}:${JSON.stringify(look)}`;
+}
+
 /**
- * Dress `model` in `loadout` (rebuilding only when the outfit or the rig changed) and show or hide
- * it. Safe to call every frame.
+ * Dress `model` in `loadout` and show or hide it. Each slot is rebuilt on its own, and the old
+ * piece stays on until the new one is ready, so a change never blanks the rest of the outfit.
+ * Safe to call every frame.
  */
 export function syncArmor(model: THREE.Object3D | null, loadout: ArmorLoadout, manifest: AvailableManifest | null, visible: boolean): void {
   if (!model || !manifest) return;
   const rig = getRig(model);
   if (!rig) return;
-  const key = JSON.stringify(loadout) + (rig.slim ? ':slim' : '');
-  let current = attached.get(model);
-  if (!current || current.key !== key || !current.group.parent) {
-    if (current) disposeGroup(current.group);
-    const group = new THREE.Group();
-    group.name = ARMOR_GROUP_NAME;
-    rig.mesh.add(group);
-    current = { key, group, token: ++buildToken };
-    attached.set(model, current);
-    void buildArmor(rig, group, loadout, manifest, current.token, model);
+  let state = attached.get(model);
+  if (state && (state.slim !== rig.slim || state.root.parent !== rig.mesh)) {
+    for (const g of state.built.values()) disposeGroup(g);
+    disposeGroup(state.root);
+    state = undefined;
   }
-  current.group.visible = visible && loadout.show;
+  if (!state) {
+    const root = new THREE.Group();
+    root.name = ARMOR_GROUP_NAME;
+    rig.mesh.add(root);
+    const empty = () => ({ shown: '', wanted: '' });
+    state = { root, slim: rig.slim, slots: { head: empty(), chest: empty(), legs: empty(), feet: empty(), shield: empty() }, built: new Map(), building: new Set() };
+    attached.set(model, state);
+  }
+  const st = state;
+  for (const slot of WORN_SLOTS) {
+    const key = slotKey(loadout, slot, rig.slim);
+    const slotState = st.slots[slot];
+    slotState.wanted = key;
+    if (slotState.shown === key) continue;
+    if (!key || st.built.has(key)) {
+      showSlot(st, slot, key);
+      continue;
+    }
+    if (st.building.has(key)) continue;
+    st.building.add(key);
+    void buildSlot(rig, manifest, loadout, slot).then((group) => {
+      st.building.delete(key);
+      if (attached.get(model) !== st) {
+        disposeGroup(group);
+        return;
+      }
+      st.built.set(key, group);
+      if (st.slots[slot].wanted === key) showSlot(st, slot, key);
+      trimSpares(st);
+    });
+  }
+  st.root.visible = visible && loadout.show;
 }
 
-async function buildArmor(
-  rig: RigInfo,
-  group: THREE.Group,
-  loadout: ArmorLoadout,
-  manifest: AvailableManifest,
-  token: number,
-  model: THREE.Object3D
-): Promise<void> {
+function showSlot(st: Attached, slot: WornSlot, key: string): void {
+  const old = st.built.get(st.slots[slot].shown);
+  old?.removeFromParent();
+  st.slots[slot].shown = key;
+  const next = st.built.get(key);
+  if (next) {
+    st.built.delete(key);
+    st.built.set(key, next);
+    st.root.add(next);
+  }
+  trimSpares(st);
+}
+
+function trimSpares(st: Attached): void {
+  const inUse = new Set(WORN_SLOTS.map((s) => st.slots[s].shown));
+  for (const [key, group] of st.built) {
+    if (st.built.size <= SPARE_LIMIT) break;
+    if (inUse.has(key)) continue;
+    st.built.delete(key);
+    disposeGroup(group);
+  }
+}
+
+async function buildSlot(rig: RigInfo, manifest: AvailableManifest, loadout: ArmorLoadout, slot: WornSlot): Promise<THREE.Group> {
+  const group = new THREE.Group();
+  group.name = `${ARMOR_GROUP_NAME}-${slot}`;
   const jobs: Promise<THREE.Object3D[]>[] = [];
   const addLayers = (geo: THREE.BufferGeometry, layers: LayerSpec[]) => {
     for (const layer of layers) {
@@ -586,27 +670,22 @@ async function buildArmor(
       );
     }
   };
-  for (const slot of ['head', 'chest', 'legs', 'feet'] as const) {
+  if (slot === 'shield') {
+    const s = loadout.shield;
+    addLayers(shieldGeometry(rig), [{ texture: shieldTexture(s.base, s.pattern, s.patternColor), color: null, overlay: 0, glint: s.glint }]);
+  } else {
     const look = loadout[slot];
-    if (!look.on) continue;
     if (slot === 'chest' && look.material === ELYTRA) {
       if (manifest.elytra) addLayers(elytraGeometry(rig), [{ texture: armorTexture(manifest.elytra.texture), color: null, overlay: 0, glint: look.glint }]);
-      continue;
+    } else {
+      addLayers(pieceGeometry(rig, slot), pieceLayers(manifest, slot, look));
     }
-    addLayers(pieceGeometry(rig, slot), pieceLayers(manifest, slot, look));
   }
-  const s = loadout.shield;
-  if (s.on) addLayers(shieldGeometry(rig), [{ texture: shieldTexture(s.base, s.pattern, s.patternColor), color: null, overlay: 0, glint: s.glint }]);
-
-  const results = await Promise.allSettled(jobs);
-  if (attached.get(model)?.token !== token) {
-    for (const r of results) if (r.status === 'fulfilled') r.value.forEach((m) => disposeGroup(m as THREE.Group));
-    return;
-  }
-  for (const r of results) {
+  for (const r of await Promise.allSettled(jobs)) {
     if (r.status === 'fulfilled') group.add(...r.value);
     else logger.warn('general', 'Armor texture failed to load', { error: String(r.reason) });
   }
+  return group;
 }
 
 /** Hide every worn armor piece in `scene`; returns a function that shows them again. */
