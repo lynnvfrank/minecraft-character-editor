@@ -169,3 +169,16 @@ body[data-route="creator"][data-edit-mode="armor"] #creator-hover-info-panel {
   min-height: 39px;
   box-sizing: border-box;
 }
+
+.creator-armor-custom-dye {
+  margin-top: 0.5rem;
+}
+.creator-armor-custom-dye input[type="color"] {
+  width: 2rem;
+  height: 1.6rem;
+  padding: 0;
+  border: 1px solid rgba(var(--fg-rgb), 0.2);
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+}

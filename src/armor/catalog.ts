@@ -23,6 +23,8 @@ export type ArmorManifest =
   | {
       available: true;
       source: string;
+      /** Resource packs the item icons came from (see ARMOR_PACK); empty when all are the game's. */
+      iconPacks?: string[];
       materials: ArmorMaterial[];
       trimMaterials: TrimMaterial[];
       trimPatterns: TrimPattern[];
@@ -160,7 +162,7 @@ export function updateArmorLoadout(change: (l: ArmorLoadout) => void): void {
 let manifestPromise: Promise<ArmorManifest> | null = null;
 
 export function loadArmorManifest(): Promise<ArmorManifest> {
-  manifestPromise ??= fetch(`${ARMOR_BASE_URL}manifest.json`)
+  manifestPromise ??= fetch(`${ARMOR_BASE_URL}manifest.json`, { cache: 'no-cache' })
     .then((r) => (r.ok ? (r.json() as Promise<ArmorManifest>) : { available: false as const }))
     .catch(() => ({ available: false as const }));
   return manifestPromise;

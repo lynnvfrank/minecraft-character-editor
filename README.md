@@ -137,6 +137,11 @@ in the repo: `npm run armor:extract` (also part of `assets:generate`) copies the
 jar on this computer into `public/armor/` (gitignored). It finds the newest release jar under the
 Modrinth app or the vanilla launcher; set `MC_JAR` to use a specific one (1.21.2 or newer).
 
+To show sharper icons in the Armor tab's pickers (armor pieces, trim templates, trim materials,
+elytra), set `ARMOR_PACK` to a resource pack, such as a higher-resolution one, as a `.zip` or a
+folder (several joined with `;` on Windows, `:` elsewhere; the first that has an icon wins). Icons
+the pack lacks or animates come from the jar; the armor worn on the character always does.
+
 ## Project Structure
 
 ```text

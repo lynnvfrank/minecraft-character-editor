@@ -6,6 +6,11 @@
  *
  * Jar: $MC_JAR, else the newest release jar under the Modrinth app or the vanilla launcher.
  * With no jar the manifest says `available: false` and the Armor tab explains what is missing.
+ *
+ * Icons: set $ARMOR_PACK to a resource pack (.zip or folder; several joined with the path
+ * separator, first wins) to take the item icons (armor pieces, trim templates, trim materials,
+ * elytra) from it instead, for example a higher-resolution pack. Icons the pack lacks, or animates,
+ * come from the jar. Worn textures always come from the jar.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -94,6 +99,23 @@ function findJar() {
   return null;
 }
 
+/** A resource pack (zip or folder) as a reader of `assets/...` paths, or null if it can't be read. */
+function openPack(location) {
+  try {
+    if (fs.statSync(location).isDirectory()) {
+      return { name: path.basename(location), read: (name) => {
+        const file = path.join(location, name);
+        return fs.existsSync(file) ? fs.readFileSync(file) : null;
+      } };
+    }
+    const zip = openZip(location);
+    return { name: path.basename(location).replace(/\.zip$/i, ''), read: zip.read };
+  } catch {
+    console.warn(`[armor] Can't read resource pack ${location}; using the game's icons.`);
+    return null;
+  }
+}
+
 function writeManifest(manifest) {
   fs.mkdirSync(OUT_DIR, { recursive: true });
   fs.writeFileSync(path.join(OUT_DIR, 'manifest.json'), JSON.stringify(manifest, null, 2));
@@ -115,9 +137,22 @@ function main() {
     return data ? JSON.parse(data.toString('utf8')) : null;
   };
   fs.rmSync(OUT_DIR, { recursive: true, force: true });
+  const packs = (process.env.ARMOR_PACK ?? '').split(path.delimiter).filter(Boolean).map(openPack).filter(Boolean);
+  const usedPacks = new Set();
+  /** An item icon from the first pack that has it (not animated), else null. */
+  const packIcon = (assetPath) => {
+    if (!assetPath.startsWith('textures/item/')) return null;
+    for (const pack of packs) {
+      const data = pack.read(NS + assetPath);
+      if (!data || pack.read(`${NS + assetPath}.mcmeta`)) continue;
+      usedPacks.add(pack.name);
+      return data;
+    }
+    return null;
+  };
   let copied = 0;
   const copy = (assetPath, outPath = assetPath.replace(/^textures\//, '')) => {
-    const data = zip.read(NS + assetPath);
+    const data = packIcon(assetPath) ?? zip.read(NS + assetPath);
     if (!data) return false;
     const dest = path.join(OUT_DIR, outPath);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -216,6 +251,7 @@ function main() {
   writeManifest({
     available: true,
     source: path.basename(jar),
+    iconPacks: [...usedPacks],
     materials: materials.sort(byId),
     trimMaterials: trimMaterials.sort(byId),
     trimPatterns: trimPatterns.sort(byId),
@@ -223,6 +259,7 @@ function main() {
     elytra: elytra ? { texture: 'wings/elytra.png', icon: 'items/elytra.png' } : null,
   });
   console.log(`[armor] ${copied} textures from ${path.basename(jar)} → public/armor/`);
+  if (packs.length) console.log(`[armor] Icons from ${usedPacks.size ? [...usedPacks].join(', ') : 'no pack (none had them)'}`);
 }
 
 main();

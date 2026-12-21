@@ -129,12 +129,6 @@ function checkRow(label: string, checked: boolean, onChange: (on: boolean) => vo
   return createEl('label', { className: 'creator-armor-check' }, input, label);
 }
 
-function actionButton(label: string, onClick: () => void, title?: string): HTMLButtonElement {
-  const b = createEl('button', { type: 'button', className: 'creator-tools-panel-btn', title: title ?? label }, label);
-  b.addEventListener('click', onClick);
-  return b;
-}
-
 export function buildArmorPanel(): void {
   const host = document.getElementById('creator-upper-left-panels');
   const rightHost = document.getElementById('creator-upper-right-panels-root')?.parentElement;
@@ -267,7 +261,7 @@ function renderChoices(choices: HTMLElement, manifest: AvailableManifest): void 
         }
       ),
       ...wholeSetTrimBoxes(),
-      box('Textures', createEl('p', { className: 'creator-style-hint' }, `From your Minecraft ${manifest.source.replace(/\.jar$/, '')}.`)),
+      box('Textures', createEl('p', { className: 'creator-style-hint' }, `From your Minecraft ${manifest.source.replace(/\.jar$/, '')}${manifest.iconPacks?.length ? `; icons from ${manifest.iconPacks.join(', ')}` : ''}.`)),
     ];
   }
 
@@ -331,10 +325,19 @@ function renderChoices(choices: HTMLElement, manifest: AvailableManifest): void 
     ];
     const dyeLayer = manifest.materials.find((m) => m.id === look.material)?.humanoid.find((l) => l.dye);
     if (dyeLayer) {
-      const color = createEl('input', { type: 'color', title: 'Leather color' });
+      /** One dye on undyed leather gives exactly that dye's color in the game. */
+      const dyes: PickOption<DyeId | ''>[] = [
+        { value: '', name: 'Undyed', content: noneMark() },
+        ...DYE_IDS.map((d) => ({ value: d, name: displayName(d), content: dyeSwatch(DYE_COLORS[d]) })),
+      ];
+      const worn = look.dye?.toLowerCase();
+      const dyeId = worn ? (DYE_IDS.find((d) => DYE_COLORS[d] === worn) ?? null) : '';
+      const dyeBox = pickBox('Dye', dyes, dyeId, (l, d) => change(l, (p) => (p.dye = d ? DYE_COLORS[d] : null)));
+      const color = createEl('input', { type: 'color', title: 'Mix your own color' });
       color.value = look.dye ?? dyeLayer.dye!;
       color.addEventListener('change', () => set((p) => (p.dye = color.value)));
-      boxes.push(box('Dye', createEl('div', { className: 'creator-style-row' }, color, actionButton('Undyed', () => set((p) => (p.dye = null))))));
+      dyeBox.appendChild(createEl('label', { className: 'creator-armor-check creator-armor-custom-dye' }, color, dyeId === null ? 'Custom color (chosen)' : 'Custom color'));
+      boxes.push(dyeBox);
     }
     if (!isElytra) {
       const patterns: PickOption<string>[] = [{ value: '', name: 'No trim', content: noneMark() }].concat(
