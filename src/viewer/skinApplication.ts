@@ -153,7 +153,7 @@ export function applyCreatorLayerVisibility(
 ): void {
   // Visibility is handled by texture-region transparency; all meshes stay visible
   model.traverse((obj) => {
-    if ((obj as THREE.Mesh).isMesh) {
+    if ((obj as THREE.Mesh).isMesh && !obj.userData.ownMaterial) {
       (obj as THREE.Mesh).visible = true;
     }
   });
@@ -169,7 +169,7 @@ export function applyCreatorLayerVisibilityForCapture(
   modelPath?: string
 ): void {
   model.traverse((obj) => {
-    if (!(obj as THREE.Mesh).isMesh) return;
+    if (!(obj as THREE.Mesh).isMesh || obj.userData.ownMaterial) return;
     const mesh = obj as THREE.Mesh;
     const part = getMinecraftPartFromMeshName(mesh.name || '', modelPath);
     const layer = part ? UV_PART_TO_LAYER[part] : null;
@@ -191,7 +191,8 @@ export function applySkinToModel(
 
   let appliedCount = 0;
   model.traverse((obj) => {
-    if ((obj as THREE.Mesh).isMesh) {
+    // Meshes that bring their own textures (worn armor) keep them.
+    if ((obj as THREE.Mesh).isMesh && !obj.userData.ownMaterial) {
       const mesh = obj as THREE.Mesh;
       const meshName = mesh.name || '';
       const part = getMinecraftPartFromMeshName(meshName, modelPath);

@@ -32,6 +32,7 @@ import {
 import { buildSaveDownloadPanel } from './creator/saveDownloadPanel';
 import { getOutfitsStore } from './state/outfitsStore';
 import { buildArmModelPanel } from './creator/armModelPanel';
+import { buildArmorPanel } from './creator/armorPanel';
 import * as skinIO from './creator/skinIO';
 import * as undo from './creator/undo';
 import * as brush from './creator/brush';
@@ -398,6 +399,7 @@ function buildCreatorPanels(): void {
       },
     },
     { name: 'armModel', mount: (scope) => buildArmModelPanel(scope) },
+    { name: 'armor', mount: () => buildArmorPanel() },
     { name: 'texturePosition', mount: (scope) => buildTexturePositionPanel(scope) },
     {
       name: 'cameraControls',

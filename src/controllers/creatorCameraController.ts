@@ -67,7 +67,7 @@ export function createCreatorCameraController(
   function guard(): boolean {
     if (deps.getRoute() !== 'creator') return false;
     const mode = deps.getEditMode();
-    if (mode !== 'wardrobe' && mode !== '3d') return false;
+    if (mode !== 'wardrobe' && mode !== 'armor' && mode !== '3d') return false;
     const ctx = deps.getSceneContext();
     if (!ctx?.camera || !ctx?.controls) return false;
     if (isTweening) return false;

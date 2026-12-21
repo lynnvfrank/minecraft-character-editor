@@ -6,7 +6,13 @@
 export const EDIT_MODE_2D = '2d';
 export const EDIT_MODE_3D = '3d';
 export const EDIT_MODE_WARDROBE = 'wardrobe';
-export type EditMode = typeof EDIT_MODE_2D | typeof EDIT_MODE_3D | typeof EDIT_MODE_WARDROBE;
+export const EDIT_MODE_ARMOR = 'armor';
+export const EDIT_MODES = [EDIT_MODE_WARDROBE, EDIT_MODE_ARMOR, EDIT_MODE_3D, EDIT_MODE_2D] as const;
+export type EditMode = (typeof EDIT_MODES)[number];
+
+export function isEditMode(s: string): s is EditMode {
+  return (EDIT_MODES as readonly string[]).includes(s);
+}
 
 import type { DrawingTool } from '../domain/tools';
 export type { DrawingTool };

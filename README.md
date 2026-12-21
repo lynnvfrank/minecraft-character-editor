@@ -125,9 +125,17 @@ npm run assets:clean
 npm run wardrobe:generate
 npm run wardrobe:clean
 npm run animations:generate
+npm run armor:extract
 ```
 
 See `docs/NPM-TOOLING.md` for a full script-by-script guide.
+
+### Armor textures
+
+The creator's Armor tab draws Minecraft's own armor, trim, elytra and shield textures. They are not
+in the repo: `npm run armor:extract` (also part of `assets:generate`) copies them from the Minecraft
+jar on this computer into `public/armor/` (gitignored). It finds the newest release jar under the
+Modrinth app or the vanilla launcher; set `MC_JAR` to use a specific one (1.21.2 or newer).
 
 ## Project Structure
 

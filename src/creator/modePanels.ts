@@ -16,7 +16,7 @@ export type ModePanelConfig = {
 
 export const MODE_PANEL_HIDDEN_CLASS = 'creator-mode-panel-hidden';
 export const MODE_PANEL_CONFIGS: readonly ModePanelConfig[] = [
-  { id: 'creator-save-download-panel', modes: ['wardrobe', '2d', '3d'], enterFrom: 'left', exitTo: 'left' },
+  { id: 'creator-save-download-panel', modes: ['wardrobe', 'armor', '2d', '3d'], enterFrom: 'left', exitTo: 'left' },
   { id: 'creator-wardrobe-parts-panel', modes: ['wardrobe'], enterFrom: 'left', exitTo: 'left' },
   { id: 'creator-arm-model-panel', modes: ['wardrobe', '2d', '3d'], enterFrom: 'left', exitTo: 'left' },
   { id: 'creator-upper-right-panels-root', modes: ['wardrobe'], enterFrom: 'right', exitTo: 'right' },
@@ -27,6 +27,7 @@ export const MODE_PANEL_CONFIGS: readonly ModePanelConfig[] = [
   { id: 'creator-right-panels-group', modes: ['2d', '3d'], enterFrom: 'right', exitTo: 'right' },
   { id: 'creator-3d-preview-slot', modes: ['2d'], enterFrom: 'left', exitTo: 'left' },
   { id: 'creator-top-center-panels', modes: ['wardrobe', '3d'], enterFrom: 'top', exitTo: 'top' },
+  { id: 'creator-armor-panel', modes: ['armor'], enterFrom: 'left', exitTo: 'left' },
 ];
 
 /** Must match mode panel exit duration in `_animations.scss` (`$creator-mode-panel-enter-duration`). */

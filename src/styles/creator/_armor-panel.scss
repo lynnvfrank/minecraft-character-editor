@@ -1,0 +1,142 @@
+/* Creator.Armor panel — left column, under the mode bar; cards reuse the Me tab's card styles. */
+.creator-armor-panel {
+  display: none;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  box-sizing: border-box;
+  color: var(--text);
+  font-size: 0.85rem;
+}
+body[data-route="creator"] .creator-armor-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  /* Scroll above the absolutely placed Keep/Save and Home panels at the bottom of the column. */
+  max-height: max(12rem, calc(100dvh - 21rem));
+  padding-bottom: 0.25rem;
+}
+body[data-route="creator"] .creator-armor-panel.creator-mode-panel-hidden {
+  display: none;
+}
+
+/* The Armor tab only dresses the character: no paint picker, swatches or hover info. */
+body[data-route="creator"][data-edit-mode="armor"] #creator-right-panels-group,
+body[data-route="creator"][data-edit-mode="armor"] #creator-hover-info-panel {
+  display: none !important;
+}
+
+.creator-armor-icon {
+  display: block;
+  width: 24px;
+  height: 24px;
+  image-rendering: pixelated;
+  flex: 0 0 auto;
+}
+.creator-armor-icon-empty {
+  border-radius: 4px;
+  background: rgba(var(--fg-rgb), 0.08);
+}
+.creator-style-card-header .creator-armor-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.creator-armor-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.creator-armor-fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.creator-armor-field-label {
+  font-weight: 600;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: rgba(var(--fg-rgb), 0.65);
+}
+
+.creator-armor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(30px, 1fr));
+  gap: 3px;
+}
+.creator-armor-pick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  padding: 2px;
+  border: 1px solid rgba(var(--fg-rgb), 0.15);
+  border-radius: 5px;
+  background: rgba(var(--fg-rgb), 0.05);
+  cursor: pointer;
+}
+.creator-armor-pick:hover {
+  background: rgba(var(--fg-rgb), 0.12);
+}
+.creator-armor-pick[aria-checked="true"] {
+  border-color: rgba(59, 130, 246, 0.9);
+  background: rgba(59, 130, 246, 0.18);
+  box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.9);
+}
+.creator-armor-pick:focus-visible {
+  outline: 2px solid rgba(59, 130, 246, 0.7);
+  outline-offset: 1px;
+}
+.creator-armor-dye {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 3px;
+  border: 1px solid rgba(0, 0, 0, 0.35);
+}
+.creator-armor-none {
+  font-size: 1rem;
+  line-height: 1;
+  color: rgba(var(--fg-rgb), 0.55);
+}
+
+.creator-armor-check {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+}
+.creator-armor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.creator-armor-select {
+  width: 100%;
+  padding: 0.2rem 0.3rem;
+  border-radius: 4px;
+  border: 1px solid rgba(var(--fg-rgb), 0.25);
+  background: rgba(var(--panel-rgb), 1);
+  color: var(--text);
+  font: inherit;
+}
+
+/* Name of the chosen (or hovered, while trying it on) option, beside the field title. */
+.creator-armor-field-value {
+  margin-left: 0.4rem;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 0.8rem;
+  color: var(--text);
+}
+.creator-armor-field-value:not(:empty)::before {
+  content: '· ';
+  color: rgba(var(--fg-rgb), 0.45);
+}
+.creator-armor-field-value.previewing {
+  color: rgb(59, 130, 246);
+}

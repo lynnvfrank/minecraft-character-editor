@@ -18,3 +18,5 @@ public/wardrobe/skins/previews/
 .cursor/
 .foundry/
 .claude/settings.local.json
+# Armor textures copied from the local Minecraft jar (Mojang assets, never committed)
+public/armor/

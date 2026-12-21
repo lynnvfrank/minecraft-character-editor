@@ -39,7 +39,11 @@ import {
   flushDeferredWardrobeLibraryPanelsAfterCamera,
   exportTo64x64DataURL,
 } from './creator';
-import { EDIT_MODE_WARDROBE, type EditMode } from './creator/api';
+import { EDIT_MODE_ARMOR, EDIT_MODE_WARDROBE, type EditMode } from './creator/api';
+import { getArmorFocus, onArmorFocusChanged } from './creator/armorPanel';
+import { createArmorController } from './armor/armorController';
+import { ELYTRA, armorLoadoutSlice, getArmorLoadout } from './armor/catalog';
+import { getPreviewPreset } from './viewer/previewPresets';
 import { createCharacterController } from './controllers/character';
 import {
   type CharacterState,
@@ -514,7 +518,7 @@ function updateCreator3DViewPlacement() {
   const slot = document.getElementById('creator-3d-preview-slot');
   if (!appEl || !wrapper || !slot) return;
   const mode = getEditMode();
-  const show3DInMainArea = mode === '3d' || mode === 'wardrobe';
+  const show3DInMainArea = mode === '3d' || mode === 'wardrobe' || mode === 'armor';
   if (show3DInMainArea) {
     const ctx = app.get('scene');
     if (appEl.parentElement !== wrapper) {
@@ -532,6 +536,32 @@ function updateCreator3DViewPlacement() {
     }
     onWindowResize();
   }
+}
+
+/** Armor tab: the helmet card frames the head, the elytra is seen from behind, the rest full body. */
+function setupArmorFocusCamera(): void {
+  const focusCamera = (section: ReturnType<typeof getArmorFocus>) => {
+    if (getRoute() !== 'creator' || getEditMode() !== EDIT_MODE_ARMOR) return;
+    const char = getCharacter(getPrimaryCharacterId());
+    if (!char) return;
+    const loadout = getArmorLoadout();
+    const preset = getPreviewPreset(section === 'head' ? 'top' : 'fullOutfit');
+    const origin = char.container.position;
+    const target = new THREE.Vector3(preset.cameraTarget.x, preset.cameraTarget.y, preset.cameraTarget.z);
+    const position = new THREE.Vector3(preset.cameraPosition.x, preset.cameraPosition.y, preset.cameraPosition.z);
+    if (section === 'chest' && loadout.chest.material === ELYTRA) {
+      position.x = 2 * target.x - position.x;
+      position.z = 2 * target.z - position.z;
+    }
+    void app.get('creatorPose').animateCameraToCreatorView({ position: position.add(origin), target: target.add(origin), fov: preset.fov ?? 35 });
+  };
+  onArmorFocusChanged(focusCamera);
+  let lastChest = getArmorLoadout().chest.material;
+  armorLoadoutSlice.subscribe(() => {
+    const chest = getArmorLoadout().chest.material;
+    if (chest !== lastChest && getArmorFocus() === 'chest') focusCamera('chest');
+    lastChest = chest;
+  });
 }
 
 function setupCreatorPreviewDirtySubscription(): void {
@@ -1069,6 +1099,15 @@ async function main(): Promise<void> {
     setSunFocus(target.x, target.z);
   }
 
+  const armor = createArmorController({
+    getModel: () => getCharacter(getPrimaryCharacterId())?.model ?? null,
+    getEditMode,
+  });
+  const onFrameUpdate = (route: AppRoute) => {
+    armor.onFrame(route);
+    creatorPreview.onFrame(route);
+  };
+
   let animationLoopController: ReturnType<typeof createAnimationLoopController>;
   if (isTestMode) {
     app.provide('characterAI', null);
@@ -1080,7 +1119,7 @@ async function main(): Promise<void> {
       getPrimaryCharacterId,
       animationManager,
       characterAI: null,
-      onFrameUpdate: creatorPreview.onFrame,
+      onFrameUpdate,
       shouldUpdateCharacter: (char) => crowd.shouldUpdateCharacter(char, getRoute()),
       onWorldUpdate,
       ...cameraHooks,
@@ -1114,7 +1153,7 @@ async function main(): Promise<void> {
       getPrimaryCharacterId,
       animationManager,
       characterAI,
-      onFrameUpdate: creatorPreview.onFrame,
+      onFrameUpdate,
       shouldUpdateCharacter: (char) => crowd.shouldUpdateCharacter(char, getRoute()),
       onWorldUpdate,
       ...cameraHooks,
@@ -1230,6 +1269,7 @@ async function main(): Promise<void> {
   initElectronStatus();
   setupCreatorPreviewDirtySubscription();
   previewRuntime.installCaptureApi();
+  setupArmorFocusCamera();
   animationLoopController.animate();
 }
 
