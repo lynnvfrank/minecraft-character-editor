@@ -15,6 +15,7 @@ import {
   medianSkinColor,
   normalizeSkin,
 } from './skinStyler';
+import { detectBackLegHair } from './backLegHair';
 
 export const TAG_SIZE = 64;
 
@@ -261,7 +262,8 @@ export interface DetectTagsOptions {
 /**
  * First guess at a skin's tags, from the same detectors the Me tab styles with, plus
  * placement: face pixels unlike the skin are eyes (eye row and the two above), brows above
- * them or mouth below; outfit at the bottom of a leg that differs from the rest is shoes.
+ * them or mouth below; hair on the back of the body carries on down the back of the legs;
+ * outfit at the bottom of a leg that differs from the rest is shoes.
  */
 export function detectSkinTags(skin: SkinPixels, options: DetectTagsOptions = {}): SkinTagMap {
   const { image } = normalizeSkin(skin);
@@ -297,6 +299,14 @@ export function detectSkinTags(skin: SkinPixels, options: DetectTagsOptions = {}
         if (colorDistance(getPixel(image, x, y), skinColor) < FACE_FEATURE_CONTRAST) continue;
         setTag(map, x, y, y > eyeRow ? 'mouth' : y >= eyeRow - 2 ? 'eyes' : 'brows');
       }
+
+  const tagOfKey = (k: number) => tagAt(map, k % TAG_SIZE, Math.floor(k / TAG_SIZE));
+  const legHair = detectBackLegHair(
+    image,
+    (k) => tagOfKey(k) === 'hair',
+    (k) => tagOfKey(k) === 'outfit' || tagOfKey(k) === 'feature',
+  );
+  for (const k of legHair) setTag(map, k % TAG_SIZE, Math.floor(k / TAG_SIZE), 'hair');
 
   for (const leg of LEGS) tagShoes(image, map, leg);
   return map;

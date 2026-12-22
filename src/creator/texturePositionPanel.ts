@@ -3,6 +3,7 @@ import { creatorTexturePositionSlice } from '../state/creatorSlices';
 import { TOOL_LABELS, type DrawingTool } from './api';
 import { getCreatorPanelsContainer } from './container';
 import type { DisposableScope } from './lifecycle';
+import { skinFaceAt } from '../skin';
 
 export function buildTexturePositionPanel(scope: DisposableScope): void {
   const container = getCreatorPanelsContainer();
@@ -37,7 +38,10 @@ export function buildTexturePositionPanel(scope: DisposableScope): void {
   const coordsSpan = document.createElement('span');
   coordsSpan.className = 'creator-hover-info-coords';
 
-  textSpan.append(toolSpan, colorSpan, coordsSpan);
+  const faceSpan = document.createElement('span');
+  faceSpan.className = 'creator-hover-info-face';
+
+  textSpan.append(toolSpan, colorSpan, faceSpan, coordsSpan);
   panel.appendChild(textSpan);
 
   const formatToolName = (tool: CreatorTexturePositionDetail['tool'] | undefined): string => {
@@ -58,7 +62,7 @@ export function buildTexturePositionPanel(scope: DisposableScope): void {
     }
 
     if (!textSpan.contains(toolSpan)) {
-      textSpan.replaceChildren(toolSpan, colorSpan, coordsSpan);
+      textSpan.replaceChildren(toolSpan, colorSpan, faceSpan, coordsSpan);
     }
 
     toolSpan.textContent = `${formatToolName(tool)}`;
@@ -77,6 +81,7 @@ export function buildTexturePositionPanel(scope: DisposableScope): void {
       colorSwatch.style.backgroundColor = eyedropColor ?? 'transparent';
     }
 
+    faceSpan.textContent = skinFaceAt(skinX, skinY)?.name ?? 'Unused';
     coordsSpan.textContent = `(${skinX},${skinY})`;
   }));
 

@@ -594,8 +594,8 @@ export function renderRulersAndGrid(ctx: BlockyEditorContext): void {
         overlayCtx.globalCompositeOperation = 'destination-out';
         overlayCtx.fillStyle = 'rgba(0,0,0,1)';
         for (const z of SKIN_DEAD_ZONES) {
-          // Preserve full head/hat template boxes by skipping top-row dead zones.
-          if (z.y < 16) continue;
+          // Corners inside a part's box would cut its outline, so only clear areas outside every box.
+          if (LAYER_KEYS.some((layer) => SKIN_LAYER_BOUNDS[layer].some((b) => z.x >= b.x && z.y >= b.y && z.x + z.w <= b.x + b.w && z.y + z.h <= b.y + b.h))) continue;
           const x = z.x * templateScale - ox;
           const y = z.y * templateScale - oy;
           const w = z.w * templateScale;
