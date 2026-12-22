@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { getMinecraftPartFromMeshName, UV_PART_TO_LAYER } from '../skin';
 import { logger } from '../lib';
 import { sampleInsideTriangles } from './centroidUv';
+import { isVoxelLayerMesh, readSkinAlpha, shellSkinMaterial, syncOuterVoxels, type SkinAlpha } from './voxelLayer';
 
 export type TexturePreset = 'clamped' | 'clamped-flip' | 'repeat' | 'repeat-flip';
 export type AlphaMode = 'none' | 'alphaTest' | 'transparent' | 'cutout';
@@ -191,9 +192,10 @@ export function applySkinToModel(
   const OVERLAY_PARTS = new Set(['hat', 'jacket', 'sleeveR', 'sleeveL', 'pantsR', 'pantsL']);
 
   let appliedCount = 0;
+  let alpha: SkinAlpha | null | undefined;
   model.traverse((obj) => {
-    // Meshes that bring their own textures (worn armor) keep them.
-    if ((obj as THREE.Mesh).isMesh && !obj.userData.ownMaterial) {
+    // Meshes that bring their own textures (worn armor) keep them; outer-layer blocks follow their shell.
+    if ((obj as THREE.Mesh).isMesh && !obj.userData.ownMaterial && !isVoxelLayerMesh(obj)) {
       const mesh = obj as THREE.Mesh;
       const meshName = mesh.name || '';
       const part = getMinecraftPartFromMeshName(meshName, modelPath);
@@ -205,7 +207,9 @@ export function applySkinToModel(
         mesh.scale.setScalar(OVERLAY_SCALE.factor);
       }
 
-      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      const isOuterShell = is2ndLayer || part === 'hat';
+      const skinMaterial = shellSkinMaterial(mesh);
+      const mats = Array.isArray(skinMaterial) ? skinMaterial : [skinMaterial];
       mats.forEach((m) => {
         if (!m) return;
         const mat = m as THREE.MeshPhongMaterial;
@@ -235,6 +239,11 @@ export function applySkinToModel(
         mat.needsUpdate = true;
         appliedCount++;
       });
+
+      if (isOuterShell) {
+        if (alpha === undefined) alpha = readSkinAlpha(texture);
+        syncOuterVoxels(mesh, alpha);
+      }
     }
   });
   logger.info('messaging', 'Skin change', { path: skinPath, appliedCount, alphaMode });
