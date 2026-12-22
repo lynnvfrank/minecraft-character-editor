@@ -99,11 +99,22 @@ export function setModePanelHidden(el: HTMLElement, hidden: boolean): void {
   el.classList.toggle(MODE_PANEL_HIDDEN_CLASS, hidden);
 }
 
+/**
+ * Plays the entrance, then drops the class once it lands: its leftover `will-change` keeps the panel
+ * on its own GPU layer, which blurs text when the panel sits at a fractional pixel.
+ */
 function animateModePanelIn(el: HTMLElement, dir: PanelDirection): void {
   clearModeAnimClasses(el);
   setModePanelHidden(el, false);
   void el.offsetWidth;
-  el.classList.add(getAnimClass('in', dir));
+  const cls = getAnimClass('in', dir);
+  el.classList.add(cls);
+  const onEnd = (e: AnimationEvent): void => {
+    if (e.target !== el) return;
+    el.removeEventListener('animationend', onEnd);
+    el.classList.remove(cls);
+  };
+  el.addEventListener('animationend', onEnd);
 }
 
 function animateModePanelOut(el: HTMLElement, dir: PanelDirection): void {
