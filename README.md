@@ -132,6 +132,9 @@ See `docs/NPM-TOOLING.md` for a full script-by-script guide.
 
 ### Armor textures
 
+Characters wear no armor until you turn on "Wear armor" in the creator's Armor tab; each character keeps
+its own outfit.
+
 The creator's Armor tab draws Minecraft's own armor, trim, elytra and shield textures. They are not
 in the repo: `npm run armor:extract` (also part of `assets:generate`) copies them from the Minecraft
 jar on this computer into `public/armor/` (gitignored). It finds the newest release jar under the

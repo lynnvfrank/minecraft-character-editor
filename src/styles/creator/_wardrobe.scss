@@ -237,6 +237,7 @@ body[data-route="preview"] .app-lower-left-panels {
 
 /* Rainbow + glow effect for Home and Design buttons */
 #enter-viewer-btn,
+#exit-studio-btn,
 #enter-creator-btn {
   background: linear-gradient(
     135deg,
@@ -262,11 +263,13 @@ body[data-route="preview"] .app-lower-left-panels {
   animation: creator-home-rainbow 6s ease infinite, creator-creator-glow 2.5s ease-in-out infinite;
 }
 #enter-viewer-btn:hover:not(:disabled),
+#exit-studio-btn:hover:not(:disabled),
 #enter-creator-btn:hover:not(:disabled) {
   filter: brightness(1.1);
   box-shadow: 0 0 20px rgba(var(--fg-rgb), 0.3);
 }
 #enter-viewer-btn:disabled,
+#exit-studio-btn:disabled,
 #enter-creator-btn:disabled {
   animation: none !important;
 }
@@ -284,6 +287,7 @@ body[data-route="preview"] .app-lower-left-panels {
 }
 @media (prefers-reduced-motion: reduce) {
   #enter-viewer-btn,
+  #exit-studio-btn,
   #enter-creator-btn {
     animation: none !important;
   }

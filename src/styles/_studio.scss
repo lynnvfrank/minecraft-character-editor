@@ -6,6 +6,19 @@
   margin-top: 0.4rem;
 }
 
+// In the studio the same lower-left panel holds just Home.
+body[data-route='studio'] .app-lower-left-panels {
+  display: block;
+}
+body:not([data-route='studio']) #exit-studio-btn,
+body[data-route='studio'] #enter-creator-btn,
+body[data-route='studio'] #enter-studio-btn {
+  display: none;
+}
+.creator-home-panel #exit-studio-btn {
+  margin-top: 0;
+}
+
 .studio-panel {
   display: none;
   position: absolute;
@@ -34,7 +47,7 @@ body[data-route='studio'] .studio-panel {
 }
 
 .studio-header {
-  // Stays in view when the panel itself scrolls, so Home is always one click away.
+  // Stays in view when the panel itself scrolls.
   position: sticky;
   top: 0;
   z-index: 1;
@@ -541,10 +554,10 @@ body[data-route='studio'] .studio-panel {
     top: auto;
     left: 0.5rem;
     right: 0.5rem;
-    bottom: 0.5rem;
+    bottom: 5.25rem; // clear of Home, bottom left
     width: auto;
     max-width: none;
-    height: 55%;
+    height: 50%;
   }
 
   // Less room: let the clip list get a little shorter before the panel starts scrolling.
