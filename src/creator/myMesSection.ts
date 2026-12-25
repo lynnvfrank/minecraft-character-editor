@@ -2,6 +2,8 @@
  * Me tab › My Me's: save the skin you have now as a named Me (with its part tags), choose which
  * parts it keeps, and wear it in the Wardrobe so those parts stay while you swap the rest.
  */
+import { convertArmLayout } from '../skin/armConvert';
+import { detectArmModelFromRGBA, type ArmModel } from '../skin/armModel';
 import { WORK_SIZE } from '../skin/coordinates';
 import { cloneTagMap, tagColor, tagName, skinFingerprint, type SkinTag, type SkinTagMap } from '../styler/skinTags';
 import {
@@ -56,8 +58,19 @@ export function applyWornMe(work: ImageData): ImageData | null {
   if (!me || !wornPixels || wornPixels.id !== me.id || me.locks.length === 0) return null;
   if (work.width !== WORK_SIZE || work.height !== WORK_SIZE) return null;
   const out = new ImageData(WORK_SIZE, WORK_SIZE);
-  out.data.set(applyLockedParts(work.data, wornPixels.data, WORK_SIZE, me.tags, me.locks));
+  const fitted = fitWornMe(wornPixels, me, detectArmModelFromRGBA(work.data, WORK_SIZE));
+  out.data.set(applyLockedParts(work.data, fitted.data, WORK_SIZE, fitted.tags, me.locks));
   return out;
+}
+
+/** The worn Me with its arms laid out like the outfit's, so locked skin lands on the right pixels. */
+function fitWornMe(worn: { data: Uint8ClampedArray }, me: MyMe, to: ArmModel | null): { data: Uint8ClampedArray; tags: SkinTagMap } {
+  const from = detectArmModelFromRGBA(worn.data, WORK_SIZE);
+  if (!from || !to || from === to) return { data: worn.data, tags: me.tags };
+  return {
+    data: convertArmLayout(worn.data, from, to, { size: WORK_SIZE }),
+    tags: { labels: convertArmLayout(me.tags.labels, from, to, { stride: 1 }) },
+  };
 }
 
 /** Notified when the worn Me, or what it locks, changes. */

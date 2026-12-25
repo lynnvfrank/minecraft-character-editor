@@ -593,7 +593,7 @@ function setupStyleFocusCamera(): void {
   const focusCamera = (section: ReturnType<typeof getStyleFocus>) => {
     if (getRoute() !== 'creator' || getEditMode() !== EDIT_MODE_STYLE) return;
     // Hair needs shoulders/back in view; the face wants a close-up.
-    moveCamera(section === 'face' ? 'head' : section === 'hair' ? 'top' : 'fullOutfit');
+    moveCamera(section === 'face' || section === 'eyes' ? 'head' : section === 'hair' ? 'top' : 'fullOutfit');
   };
   onStyleFocusChanged(focusCamera);
   // Leaving the Me tab: don't strand the other modes on a hair/face close-up.

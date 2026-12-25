@@ -8,24 +8,34 @@
  */
 
 import { SKIN_SIZE, RESOLUTION_MULTIPLIER, WORK_SIZE } from '../skin';
+import { applyLook, type LookOptions } from '../styler/applyLook';
+import { STYLE_PARTS, type StylePart } from '../styler/mixParts';
 import { creatorCanvasSlice, creatorModeSlice } from '../state/creatorSlices';
-import { styleSkin, makeFaceTemplate, type FaceTemplate, type StyleSkinOptions } from '../styler';
+import { makeFaceTemplate, type FaceTemplate } from '../styler';
 import { createEl } from './dom';
 import { creatorScope } from './lifecycle';
 import { EDIT_MODE_STYLE } from './api';
 import { onHairBrushModeChanged, registerHairBrushHandlers, setHairBrushMode, getHairBrushMode, type HairBrushMode } from './hairFixBrush';
 import { createPartsSection } from './skinPartsSection';
 import { createMyMesSection } from './myMesSection';
-import { detectSkinTags } from '../styler/skinTags';
-import { getEditedTagMap, setTagBrush } from './skinTagEditing';
+import { onOutfitSkinsChanged } from './skinGallery';
+import { cloneTagMap, detectSkinTags, skinFingerprint, type SkinTagMap } from '../styler/skinTags';
+import { getEditedTagMap, setEditedTagMap, setTagBrush } from './skinTagEditing';
+import { createSkinOrigins, sameSkin } from './shownSkins';
+import { createStylePicker, styleName } from './stylePicker';
+import { cutoutSize, drawCutout, ensureStyleSource, getStyleSource, onStyleSourcesChanged, rememberSkinTags, tagsForSkin, toSkinSize } from './styleSources';
 
 const STORAGE_KEY = 'blockygotchi.makeItMe.v1';
 const PREVIEW_DEBOUNCE_MS = 60;
+const NO_STYLES: Record<StylePart, null> = { hair: null, eyes: null, skin: null };
 
 type ColorSetting = { on: boolean; color: string };
 export type MyLook = {
   hair: ColorSetting;
   skin: ColorSetting;
+  eyes: ColorSetting;
+  /** Library skins to take a part from (their path); null keeps each skin's own. */
+  styles: Record<StylePart, string | null>;
   outfit: ColorSetting;
   accessory: ColorSetting;
   bodyHair: boolean;
@@ -39,6 +49,8 @@ export type MyLook = {
 const DEFAULT_LOOK: MyLook = {
   hair: { on: true, color: '#8b4a2b' },
   skin: { on: false, color: '#e0ac8a' },
+  eyes: { on: false, color: '#3f7fd6' },
+  styles: { hair: null, eyes: null, skin: null },
   outfit: { on: false, color: '#4a6fd1' },
   accessory: { on: false, color: '#e05a9a' },
   bodyHair: true,
@@ -55,6 +67,8 @@ export type StylePanelContext = {
   updateUndoRedoButtons: () => void;
   /** Path of the skin last loaded into the creator, for saving its parts beside it. */
   getSkinPath: () => string | null;
+  /** The outfit without this look, when `shown` is the Wardrobe's outfit wearing it; else null. */
+  getUnstyledOutfit: (shown: Uint8ClampedArray) => Uint8ClampedArray | null;
 };
 
 function loadLook(): MyLook {
@@ -66,6 +80,7 @@ function loadLook(): MyLook {
       ...structuredClone(DEFAULT_LOOK),
       ...parsed,
       face: { ...DEFAULT_LOOK.face, ...(parsed.face ?? {}) },
+      styles: { ...DEFAULT_LOOK.styles, ...(parsed.styles ?? {}) },
     };
   } catch {
     return structuredClone(DEFAULT_LOOK);
@@ -83,19 +98,6 @@ function saveLook(look: MyLook): void {
 function hexToRgb(hex: string): [number, number, number] {
   const n = Number.parseInt(hex.replace('#', ''), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-
-/** Sample the 128x128 working canvas down to a 64x64 skin (top-left texel of each block). */
-function downsample(work: Uint8ClampedArray): ImageData {
-  const out = new ImageData(SKIN_SIZE, SKIN_SIZE);
-  for (let y = 0; y < SKIN_SIZE; y++) {
-    for (let x = 0; x < SKIN_SIZE; x++) {
-      const src = ((y * RESOLUTION_MULTIPLIER) * WORK_SIZE + x * RESOLUTION_MULTIPLIER) * 4;
-      const dst = (y * SKIN_SIZE + x) * 4;
-      out.data.set(work.subarray(src, src + 4), dst);
-    }
-  }
-  return out;
 }
 
 /**
@@ -231,14 +233,24 @@ function tintMask(styled: Uint8ClampedArray, mask: Set<number>): Uint8ClampedArr
 
 let undoRedoPending = false;
 
-export type ColorTargetKey = 'hair' | 'skin' | 'outfit' | 'accessory';
+/** Skins left behind by the Me tab, so coming back edits the skin under the look, not on top of it. */
+const leftLooks = createSkinOrigins();
+
+/** A skin was just loaded: it is a skin of its own, even if it looks like one left behind here. */
+export function noteStyleSkinLoaded(loaded: Uint8ClampedArray): void {
+  leftLooks.forget(loaded);
+}
+
+const isStylePart = (key: string | null): key is StylePart => STYLE_PARTS.includes(key as StylePart);
+
+export type ColorTargetKey = 'hair' | 'skin' | 'eyes' | 'outfit' | 'accessory';
 let activeTarget: ColorTargetKey = 'hair';
 
 /** Outfit/accessory tints are hidden for now; while hidden they are never applied. */
 const SHOW_TINTS = false;
 
 /** Me tab sections; the open one sets the camera focus and what the right-side panels edit. */
-export type StyleSection = 'mine' | 'parts' | 'hair' | 'skin' | 'face';
+export type StyleSection = 'mine' | 'parts' | 'hair' | 'eyes' | 'skin' | 'face';
 let openSection: StyleSection | null = 'hair';
 const focusListeners = new Set<(section: StyleSection | null) => void>();
 
@@ -320,6 +332,12 @@ export function buildStylePanel(ctx: StylePanelContext): void {
   /** Clean styled result (working res) and its hair mask; the canvas may show it tinted. */
   let lastStyled: Uint8ClampedArray | null = null;
   let lastHairMask: Set<number> = new Set();
+  /** Tags of the styled result when parts came from other skins. */
+  let lastMixedTags: SkinTagMap | null = null;
+  /** A style being pointed at in the picker, not chosen yet. */
+  let trying: { part: StylePart; path: string | null } | null = null;
+  /** The result on show isn't the look as chosen (a style being tried, or parts left unmixed). */
+  let showingPartial = false;
   let fixesKey: string | null = null;
   let fixes: HairFixes = { add: new Set(), remove: new Set() };
   let showHair = false;
@@ -345,12 +363,19 @@ export function buildStylePanel(ctx: StylePanelContext): void {
 
   /** Open one section (accordion). Hair/skin also point the right-side picker at that color. */
   const openCard = (key: StyleSection | null): void => {
+    const previous = openSection;
     openSection = key;
     if (key !== 'hair') setHairBrushMode(null);
     if (key !== 'parts') setTagBrush(null);
-    if (key === 'hair' || key === 'skin') selectTarget(key);
+    if (isStylePart(key)) selectTarget(key);
     syncCards();
     emitStyleFocus();
+    picker.show(isStylePart(key) ? key : null);
+    // The parts being painted are this skin's own, so nothing is mixed in while they're open.
+    if (hasStyles() && previous !== key && (previous === 'parts' || key === 'parts')) {
+      if (previous === 'parts') keepPaintedParts();
+      schedulePreview();
+    }
   };
 
   /**
@@ -395,8 +420,8 @@ export function buildStylePanel(ctx: StylePanelContext): void {
     return card;
   };
 
-  /** On/off switch + color chip for a color section header (hair, skin tone). */
-  const colorToggle = (key: 'hair' | 'skin', label: string) => {
+  /** On/off switch + color chip for a color section header (hair, eyes, skin tone). */
+  const colorToggle = (key: StylePart, label: string) => {
     const check = createEl('input', { type: 'checkbox', id: `creator-style-${key}-on`, 'aria-label': `Use ${label}` });
     check.checked = look[key].on;
     const chip = createEl('span', { className: 'creator-style-chip', id: `creator-style-${key}-chip`, 'aria-hidden': 'true' });
@@ -453,7 +478,12 @@ export function buildStylePanel(ctx: StylePanelContext): void {
     eyesOverBangs.disabled = !faceOn.checked;
     drawFaceThumb(faceThumb, look.face.reference);
   };
-  faceOn.addEventListener('change', () => { look.face.on = faceOn.checked; syncFaceUi(); onLookChanged(); });
+  faceOn.addEventListener('change', () => {
+    look.face.on = faceOn.checked;
+    if (look.face.on) dropPickedEyes();
+    syncFaceUi();
+    onLookChanged();
+  });
   eyesOverBangs.addEventListener('change', () => { look.eyesOverBangs = eyesOverBangs.checked; onLookChanged(); });
   faceUse.addEventListener('click', () => {
     if (previewDirty) {
@@ -471,6 +501,7 @@ export function buildStylePanel(ctx: StylePanelContext): void {
     }
     look.face.reference = imageDataToDataUrl(base64);
     look.face.on = true;
+    dropPickedEyes();
     faceOn.checked = true;
     faceTemplate = null;
     faceTemplateFor = null;
@@ -561,7 +592,60 @@ export function buildStylePanel(ctx: StylePanelContext): void {
     setHairBrushMode(null);
   });
 
-  const hairToggle = colorToggle('hair', 'my hair');
+  /** Only one can draw the eyes: my face, or eyes picked from a skin. */
+  function dropPickedEyes(): void {
+    look.styles.eyes = null;
+    syncStyleUi();
+  }
+
+  /** The style row at the top of a card: what is picked, and a way back to the skin's own. */
+  const styleRows = new Map<StylePart, { thumb: HTMLCanvasElement; name: HTMLElement; reset: HTMLButtonElement }>();
+  const styleRow = (part: StylePart): HTMLElement => {
+    const size = cutoutSize(part);
+    const thumb = createEl('canvas', { className: 'creator-mix-thumb', width: String(size.width), height: String(size.height), 'aria-hidden': 'true' });
+    const name = createEl('span', { className: 'creator-mix-name' });
+    const reset = createEl('button', { type: 'button', className: 'creator-tools-panel-btn creator-mix-reset', title: `Go back to each skin's own ${part}` }, 'Use own');
+    reset.addEventListener('click', () => chooseStyle(part, null));
+    styleRows.set(part, { thumb, name, reset });
+    return createEl('div', { className: 'creator-style-row creator-mix-row' }, thumb, name, reset);
+  };
+  function syncStyleUi(): void {
+    for (const [part, row] of styleRows) {
+      const path = look.styles[part];
+      row.name.textContent = styleName(part, path);
+      row.name.title = row.name.textContent;
+      row.thumb.hidden = !path;
+      row.reset.hidden = !path;
+      if (path) void ensureStyleSource(path).then((skin) => {
+        if (skin && look.styles[part] === path) drawCutout(row.thumb, skin, part);
+      });
+    }
+    picker.sync();
+  }
+  function chooseStyle(part: StylePart, path: string | null): void {
+    trying = null;
+    look.styles[part] = path;
+    if (part === 'eyes' && path && look.face.on) {
+      look.face.on = false;
+      faceOn.checked = false;
+      syncFaceUi();
+    }
+    syncStyleUi();
+    onLookChanged();
+  }
+  const picker = createStylePicker(creatorScope, {
+    getChosen: (part) => look.styles[part],
+    choose: chooseStyle,
+    tryOn: (part, path) => {
+      const next = path === undefined ? null : { part, path };
+      if (next?.path === trying?.path && next?.part === trying?.part) return;
+      trying = next;
+      schedulePreview();
+    },
+  });
+
+  const hairToggle = colorToggle('hair', 'my hair color');
+  const eyesToggle = colorToggle('eyes', 'my eye color');
   const skinToggle = colorToggle('skin', 'my skin tone');
   faceOn.setAttribute('aria-label', 'Use my face');
 
@@ -577,7 +661,7 @@ export function buildStylePanel(ctx: StylePanelContext): void {
       ? 'Locked. Outfits you pick in the Wardrobe get your hair, skin tone and face.'
       : 'Unlocked. The Wardrobe shows outfits as they are.');
     if (look.locked) {
-      void ensureFaceTemplate().then(emitLockedLook);
+      void lookReady().then(emitLockedLook);
       void parts.saveIfChanged();
     } else emitLockedLook();
     saveLook(look);
@@ -599,7 +683,7 @@ export function buildStylePanel(ctx: StylePanelContext): void {
     getHairOptions: hairOptions,
     getCanvasSkin: () => {
       const c2d = ctx.getSkinCanvas().getContext('2d', { willReadFrequently: true });
-      return c2d ? downsample(c2d.getImageData(0, 0, WORK_SIZE, WORK_SIZE).data) : null;
+      return c2d ? toSkinSize(c2d.getImageData(0, 0, WORK_SIZE, WORK_SIZE).data) : null;
     },
   });
   const mine = createMyMesSection({
@@ -608,7 +692,7 @@ export function buildStylePanel(ctx: StylePanelContext): void {
       const clean = lastStyled ?? baseWork;
       return clean ? new Uint8ClampedArray(clean) : null;
     },
-    getCurrentTags: () => getEditedTagMap() ?? (base64 ? detectSkinTags(base64, hairOptions()) : null),
+    getCurrentTags: () => (lastStyled && lastMixedTags) ?? getEditedTagMap() ?? (base64 ? detectSkinTags(base64, hairOptions()) : null),
     openSkin: (data) => {
       const c2d = ctx.getSkinCanvas().getContext('2d', { willReadFrequently: true });
       if (!c2d) return;
@@ -625,7 +709,8 @@ export function buildStylePanel(ctx: StylePanelContext): void {
 
   const partsCard = sectionCard('parts', 'Parts of this skin', 'What each pixel is: skin, hair, eyes, outfit, shoes…', null, null, parts.body);
 
-  const hairCard = sectionCard('hair', 'My hair', 'Recolor detected hair, keeping its shading', hairToggle.check, hairToggle.chip,
+  const hairCard = sectionCard('hair', 'My hair', 'Pick a hairstyle from any skin, and its color', hairToggle.check, hairToggle.chip,
+    styleRow('hair'),
     createEl('div', { className: 'creator-style-row creator-style-sub' },
       createEl('label', { for: bodyHair.id }, bodyHair, ' Include shoulders & back'),
     ),
@@ -643,7 +728,13 @@ export function buildStylePanel(ctx: StylePanelContext): void {
     ),
   );
 
-  const skinCard = sectionCard('skin', 'My skin tone', 'Shift exposed skin to this tone', skinToggle.check, skinToggle.chip,
+  const eyesCard = sectionCard('eyes', 'My eyes', 'Pick eyes from any skin, and their color', eyesToggle.check, eyesToggle.chip,
+    styleRow('eyes'),
+    createEl('p', { className: 'creator-style-hint' }, 'The color changes only the iris. Brows and mouth come along with picked eyes.'),
+  );
+
+  const skinCard = sectionCard('skin', 'My skin tone', 'Take skin from another skin, or shift it to a tone', skinToggle.check, skinToggle.chip,
+    styleRow('skin'),
     createEl('p', { className: 'creator-style-hint' }, 'Pick your skin tone on the right. Shading on the skin is kept.'),
   );
 
@@ -658,14 +749,23 @@ export function buildStylePanel(ctx: StylePanelContext): void {
   );
 
   const panel = createEl('div', { id: 'creator-style-panel', className: 'creator-style-panel', role: 'region', 'aria-label': 'Make it me' },
-    intro, mineCard, partsCard, hairCard, skinCard, faceCard,
+    intro, mineCard, partsCard, hairCard, eyesCard, skinCard, faceCard,
   );
   host.appendChild(panel);
   syncFaceUi();
   syncFixUi();
-  if (activeTarget !== 'hair' && activeTarget !== 'skin') activeTarget = 'hair';
+  syncStyleUi();
+  if (!isStylePart(activeTarget)) activeTarget = 'hair';
   syncCards();
-  if (openSection === 'hair' || openSection === 'skin') selectTarget(openSection);
+  if (isStylePart(openSection)) selectTarget(openSection);
+  // The library list arrives after the panel: show the picked skins' names then.
+  creatorScope.track(onOutfitSkinsChanged(syncStyleUi));
+  creatorScope.track(onStyleSourcesChanged(() => {
+    syncStyleUi();
+    if (!hasStyles()) return;
+    if (look.locked) emitLockedLook();
+    if (document.body.dataset.editMode === EDIT_MODE_STYLE) schedulePreview();
+  }));
 
   // Keep/Save sits absolutely at the bottom of the left column; stop above it and scroll inside.
   const fitHeight = (): void => {
@@ -715,10 +815,11 @@ export function buildStylePanel(ctx: StylePanelContext): void {
       if (!c2d) return;
       baseWork = new Uint8ClampedArray(c2d.getImageData(0, 0, WORK_SIZE, WORK_SIZE).data);
     }
-    base64 = downsample(baseWork);
+    base64 = toSkinSize(baseWork);
     parts.setBase(base64, carryTags);
     lastWritten = baseWork;
     lastStyled = null;
+    lastMixedTags = null;
     previewDirty = false;
     const key = skinKey(base64);
     if (key !== fixesKey) {
@@ -734,18 +835,12 @@ export function buildStylePanel(ctx: StylePanelContext): void {
     writeCanvas(overlayOn() ? tintMask(lastStyled, lastHairMask) : lastStyled);
   }
 
-  function sameData(a: Uint8ClampedArray, b: Uint8ClampedArray): boolean {
-    if (a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-    return true;
-  }
-
   /** Re-capture the base if the skin was loaded, undone or painted since we last touched it. */
   function syncBaseWithCanvas(): void {
     const c2d = ctx.getSkinCanvas().getContext('2d', { willReadFrequently: true });
     if (!c2d) return;
     const current = c2d.getImageData(0, 0, WORK_SIZE, WORK_SIZE).data;
-    if (!lastWritten || !sameData(current, lastWritten)) captureBase();
+    if (!lastWritten || !sameSkin(current, lastWritten)) captureBase();
   }
 
   async function ensureFaceTemplate(): Promise<FaceTemplate | null> {
@@ -763,42 +858,81 @@ export function buildStylePanel(ctx: StylePanelContext): void {
     syncBaseWithCanvas();
     if (!baseWork || !base64) return;
     const token = ++renderToken;
-    const template = await ensureFaceTemplate();
+    await lookReady();
     if (token !== renderToken) return;
-    const options = lookOptions(template, fixes);
     try {
       const started = performance.now();
-      const result = styleSkin(base64, options);
-      lastStyled = upsampleChanged(baseWork, base64, result.image as ImageData);
-      lastHairMask = result.hairMask;
+      const styles = openSection === 'parts' ? NO_STYLES : trying ? { ...look.styles, [trying.part]: trying.path } : look.styles;
+      restyle(styles);
       showResult();
       previewDirty = true;
       const ms = Math.round(performance.now() - started);
-      setStatus(`Preview (${result.hairMask.size} hair pixels found, ${ms} ms). Apply to keep it.`);
+      setStatus(trying?.path
+        ? `Trying ${styleName(trying.part, trying.path)}. Click to keep it.`
+        : `Preview (${lastHairMask.size} hair pixels found, ${ms} ms). Apply to keep it.`);
     } catch (err) {
       console.error('[make-it-me] styling failed', err);
       setStatus("Couldn't style this skin. Try another base skin.");
     }
   }
 
-  function lookOptions(template: FaceTemplate | null, hairFixes: HairFixes | null): StyleSkinOptions {
+  /** Style the base skin into `lastStyled`. Styles that haven't loaded yet are left out. */
+  function restyle(styles: MyLook['styles']): void {
+    if (!baseWork || !base64) return;
+    const result = applyLook(base64, lookOptions(loadedFace(), fixes, styles, base64));
+    lastStyled = upsampleChanged(baseWork, base64, result.image as ImageData);
+    lastHairMask = result.hairMask;
+    lastMixedTags = result.mixedTags;
+    showingPartial = STYLE_PARTS.some((part) => styles[part] !== look.styles[part]);
+  }
+
+  function hasStyles(): boolean {
+    return STYLE_PARTS.some((part) => look.styles[part] != null);
+  }
+
+  /** Resolves once the look's face and picked skins (and one being tried) are loaded. */
+  async function lookReady(): Promise<void> {
+    const paths = [...STYLE_PARTS.map((part) => look.styles[part]), trying?.path].filter((p) => p != null);
+    await Promise.all([ensureFaceTemplate(), ...paths.map(ensureStyleSource)]);
+  }
+
+  function loadedFace(): FaceTemplate | null {
+    const ref = look.face.on ? look.face.reference : null;
+    return ref && faceTemplateFor === ref ? faceTemplate : null;
+  }
+
+  /** Mix with the parts as painted, saved or not. */
+  function keepPaintedParts(): void {
+    const map = getEditedTagMap();
+    if (map && base64) rememberSkinTags(skinFingerprint(base64), map);
+  }
+
+  function lookOptions(template: FaceTemplate | null, hairFixes: HairFixes, styles: MyLook['styles'], skin: ImageData): LookOptions {
     return {
+      // Eyes picked to try on show even while my face is on.
+      styles: { hair: getStyleSource(styles.hair), eyes: getStyleSource(styles.eyes), skin: getStyleSource(styles.skin) },
+      targetEyeColor: look.eyes.on ? hexToRgb(look.eyes.color) : null,
+      getTags: () => tagsForSkin(skin, { tolerance: look.tolerance, hairAdd: hairFixes.add, hairRemove: hairFixes.remove }),
       targetHairColor: look.hair.on ? hexToRgb(look.hair.color) : null,
       tolerance: look.tolerance,
-      faceTemplate: template,
+      faceTemplate: styles.eyes ? null : template,
       targetSkinColor: look.skin.on ? hexToRgb(look.skin.color) : null,
       includeBodyHair: look.bodyHair,
       eyesOverBangs: look.eyesOverBangs,
       targetOutfitColor: SHOW_TINTS && look.outfit.on ? hexToRgb(look.outfit.color) : null,
       targetAccessoryColor: SHOW_TINTS && look.accessory.on ? hexToRgb(look.accessory.color) : null,
-      hairAdd: hairFixes?.add,
-      hairRemove: hairFixes?.remove,
+      hairAdd: hairFixes.add,
+      hairRemove: hairFixes.remove,
     };
   }
 
   function onLookChanged(): void {
-    if (look.locked) void ensureFaceTemplate().then(emitLockedLook);
+    if (look.locked) void lookReady().then(emitLockedLook);
     saveLook(look);
+    schedulePreview();
+  }
+
+  function schedulePreview(): void {
     window.clearTimeout(debounce);
     debounce = window.setTimeout(() => void renderPreview(), PREVIEW_DEBOUNCE_MS);
   }
@@ -806,6 +940,8 @@ export function buildStylePanel(ctx: StylePanelContext): void {
   /** Turn the current preview into a single undo step; optionally make it the new base. */
   function commitPreview(rebase: boolean): void {
     if (!baseWork || !previewDirty || !lastStyled) return;
+    trying = null;
+    if (showingPartial) restyle(look.styles); // keep the look as chosen, not what was on show
     const after = lastStyled;
     if (overlayOn() || !rebase) writeCanvas(after); // never leave the pink overlay baked in
     ctx.pushUndoLoad(baseWork, after);
@@ -814,19 +950,27 @@ export function buildStylePanel(ctx: StylePanelContext): void {
     if (rebase) {
       // Fixes are per skin; carry them over to the applied result so tweaking continues.
       const carried = fixes;
+      if (lastMixedTags) setEditedTagMap(cloneTagMap(lastMixedTags));
       captureBase(after, true);
       fixes = carried;
       if (fixesKey) saveFixes(fixesKey, fixes);
       syncFixUi();
       setStatus('Applied. You can keep tweaking, or undo with Ctrl+Z.');
       if (overlayOn()) void renderPreview();
+    } else {
+      leftLooks.remember(after, baseWork);
     }
   }
 
   function enter(): void {
     targetListener?.(look[activeTarget].color);
     emitStyleFocus();
-    captureBase();
+    const c2d = ctx.getSkinCanvas().getContext('2d', { willReadFrequently: true });
+    const shown = c2d ? new Uint8ClampedArray(c2d.getImageData(0, 0, WORK_SIZE, WORK_SIZE).data) : null;
+    const outfit = shown && (ctx.getUnstyledOutfit(shown) ?? shown);
+    captureBase((outfit && leftLooks.sourceOf(outfit)) ?? outfit ?? undefined);
+    if (shown) lastWritten = shown;
+    picker.show(isStylePart(openSection) ? openSection : null);
     setStatus('Base skin captured. Adjust your look to preview.');
     void renderPreview();
   }
@@ -836,7 +980,10 @@ export function buildStylePanel(ctx: StylePanelContext): void {
     else if (detail.previousMode === EDIT_MODE_STYLE && detail.mode !== EDIT_MODE_STYLE) {
       setHairBrushMode(null);
       showHair = false;
+      window.clearTimeout(debounce);
+      renderToken++;
       commitPreview(false);
+      picker.show(null);
     }
   }));
 
@@ -845,7 +992,7 @@ export function buildStylePanel(ctx: StylePanelContext): void {
     if (document.body.dataset.editMode !== EDIT_MODE_STYLE) return;
     const c2d = ctx.getSkinCanvas().getContext('2d', { willReadFrequently: true });
     if (!c2d || !lastWritten) return;
-    if (sameData(c2d.getImageData(0, 0, WORK_SIZE, WORK_SIZE).data, lastWritten)) return;
+    if (sameSkin(c2d.getImageData(0, 0, WORK_SIZE, WORK_SIZE).data, lastWritten)) return;
     // A newly loaded skin gets styled. Undo/redo is respected as-is (adopted as the new
     // base), otherwise the undo would be immediately re-styled away.
     if (!undoRedoPending) {
@@ -860,11 +1007,9 @@ export function buildStylePanel(ctx: StylePanelContext): void {
 
   lockedStyler = (work) => {
     if (!look.locked) return null;
-    const ref = look.face.on ? look.face.reference : null;
-    const template = ref && faceTemplateFor === ref ? faceTemplate : null;
-    const small = downsample(work.data);
+    const small = toSkinSize(work.data);
     try {
-      const result = styleSkin(small, lookOptions(template, loadFixes(skinKey(small))));
+      const result = applyLook(small, lookOptions(loadedFace(), loadFixes(skinKey(small)), look.styles, small));
       const out = new ImageData(WORK_SIZE, WORK_SIZE);
       out.data.set(upsampleChanged(work.data, small, result.image as ImageData));
       return out;
@@ -875,8 +1020,8 @@ export function buildStylePanel(ctx: StylePanelContext): void {
   };
   creatorScope.track(() => { lockedStyler = null; });
   syncLockUi();
-  // The face template loads async; restyle the wardrobe once it's ready.
-  if (look.locked && look.face.on) void ensureFaceTemplate().then(emitLockedLook);
+  // The face and picked skins load async; restyle the wardrobe once they're ready.
+  if (look.locked && (look.face.on || hasStyles())) void lookReady().then(emitLockedLook);
 
   if (document.body.dataset.editMode === EDIT_MODE_STYLE) enter();
 }
