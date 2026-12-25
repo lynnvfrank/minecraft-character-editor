@@ -1,5 +1,6 @@
 /**
- * The "Design" (enter creator), "Studio" (open the dance studio) and "Home" (exit creator) buttons.
+ * The "Design" (enter creator), "Studio" (open the dance studio) and "Home" (exit creator, exit
+ * studio) buttons. Every screen keeps them in the same place, bottom left.
  */
 import { createIcon, type IconName } from '../creator/icons';
 import { getRouteButtonState } from './routeButtonState';
@@ -12,7 +13,9 @@ export type RouteTransitions = {
 const DESIGN_BTN_ID = 'enter-creator-btn';
 const HOME_BTN_ID = 'enter-viewer-btn';
 const STUDIO_BTN_ID = 'enter-studio-btn';
+const STUDIO_HOME_BTN_ID = 'exit-studio-btn';
 const STUDIO_HASH = '#/studio';
+const HOME_HASH = '#/';
 
 function getButton(id: string): HTMLButtonElement | null {
   return document.getElementById(id) as HTMLButtonElement | null;
@@ -59,6 +62,12 @@ export function createRouteButtons(getTransitionInFlight: () => boolean) {
     if (studio) {
       decorate(studio, 'modeStudio', 'Studio', () => {
         location.hash = STUDIO_HASH;
+      });
+    }
+    const studioHome = getButton(STUDIO_HOME_BTN_ID);
+    if (studioHome) {
+      decorate(studioHome, 'modeHome', 'Home', () => {
+        location.hash = HOME_HASH;
       });
     }
     update();

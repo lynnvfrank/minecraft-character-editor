@@ -831,9 +831,6 @@ async function main(): Promise<void> {
     studio,
     savedSequences,
     routineBeat: { ...studioBeatStore, setSnap: (snap) => studioBeatStore.set({ snap }), nextBarStartMs: studioBeat.nextBarStartMs },
-    onExit: () => {
-      location.hash = '#/';
-    },
   });
   // The route may have been applied (e.g. a direct #/studio load) before the controller existed.
   if (getRoute() === 'studio') studio.enter();
