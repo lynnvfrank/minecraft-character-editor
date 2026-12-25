@@ -60,6 +60,7 @@ body[data-route="creator"][data-edit-mode="2d"] .creator-blocky-grid.creator-blo
   display: block !important;
 }
 body[data-route="creator"][data-edit-mode="wardrobe"] .creator-canvas-area,
+body[data-route="creator"][data-edit-mode="style"] .creator-canvas-area,
 body[data-route="creator"][data-edit-mode="armor"] .creator-canvas-area {
   display: none !important;
 }

@@ -74,14 +74,28 @@ export const LAYER_TO_PART_DISPLAY_NAMES: Record<LayerKey, string[]> = {
 };
 
 /**
- * Dead zones / non-skin zones from reference diagrams (docs/SKIN-LAYOUT.md).
- * These areas contain meta-information (cropping instructions, legend, etc.), not skin texture.
+ * The unused areas of the sheet: every pixel that is on no face of any box (classic arms). They
+ * are the corners beside each box's top and bottom, plus the strip right of the right arm.
  * Excluded from template overlay and hover info (reported as "not over skin").
  */
 export const SKIN_DEAD_ZONES: Bounds[] = [
-  { x: 0, y: 0, w: 8, h: 8 },    // top-left: cropping instructions
-  { x: 24, y: 0, w: 16, h: 8 },   // top-middle: source/provenance
-  { x: 56, y: 16, w: 8, h: 32 },  // right-side legend
+  { x: 0, y: 0, w: 8, h: 8 },
+  { x: 24, y: 0, w: 16, h: 8 },
+  { x: 56, y: 0, w: 8, h: 8 },
+  { x: 0, y: 16, w: 4, h: 4 },
+  { x: 12, y: 16, w: 8, h: 4 },
+  { x: 36, y: 16, w: 8, h: 4 },
+  { x: 52, y: 16, w: 4, h: 4 },
+  { x: 56, y: 16, w: 8, h: 32 },
+  { x: 0, y: 32, w: 4, h: 4 },
+  { x: 12, y: 32, w: 8, h: 4 },
+  { x: 36, y: 32, w: 8, h: 4 },
+  { x: 52, y: 32, w: 4, h: 4 },
+  { x: 0, y: 48, w: 4, h: 4 },
+  { x: 12, y: 48, w: 8, h: 4 },
+  { x: 28, y: 48, w: 8, h: 4 },
+  { x: 44, y: 48, w: 8, h: 4 },
+  { x: 60, y: 48, w: 4, h: 4 },
 ];
 
 /** True if (normX, normY) is inside any dead zone (norm coords 0–63). */

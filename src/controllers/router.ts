@@ -10,6 +10,7 @@ import type { SceneContext } from '../viewer/scene';
 import type { CharacterState } from './characterTypes';
 import type { CreatorPoseController } from './creatorPose';
 import type { AppRoute, RouteInfo } from './modes/appModeMachine';
+import { isSkinCheckHash } from '../domain/skinCheckRoute';
 import type { PreviewRouteRuntime } from './previewRouteRuntime';
 
 type Vec3 = { x: number; y: number; z: number };
@@ -130,7 +131,7 @@ export function createRouter(deps: RouterDeps) {
       deps.updateCreatorViewPlacement();
       window.dispatchEvent(new Event('resize'));
       const skin = deps.getPrimaryCharacter()?.currentSkin;
-      if (shouldReloadCreatorSkin(skin, creator.getCanvasPopulated(), lastCreatorLoadedPath)) {
+      if (!isSkinCheckHash(location.hash) && shouldReloadCreatorSkin(skin, creator.getCanvasPopulated(), lastCreatorLoadedPath)) {
         void creator.loadSkinFromPath(skin);
         lastCreatorLoadedPath = skin;
       }

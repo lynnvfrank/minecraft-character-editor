@@ -46,6 +46,21 @@ export {
 } from './layout';
 
 export {
+  BODY_PARTS,
+  OUTER_PIECE,
+  FACE_SIDES,
+  skinFaces,
+  skinFaceAt,
+  findSkinFace,
+  faceKeys,
+  faceName,
+  type BodyPart,
+  type SkinLayerDepth,
+  type FaceSide,
+  type SkinFace,
+} from './faces';
+
+export {
   preprocessSkinTexture,
   SKIN_PREPROCESS_CONFIG,
   type SkinPreprocessConfig,

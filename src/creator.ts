@@ -33,6 +33,26 @@ import { buildSaveDownloadPanel } from './creator/saveDownloadPanel';
 import { getOutfitsStore } from './state/outfitsStore';
 import { buildArmModelPanel } from './creator/armModelPanel';
 import { buildArmorPanel } from './creator/armorPanel';
+import {
+  installGridTagging,
+  isTagUndoActive,
+  onTagEditingChanged,
+  onTagStrokeEnd,
+  redoTagStroke,
+  tagUndoDepth,
+  undoTagStroke,
+} from './creator/skinTagEditing';
+import { applyWornMe, onWornMeChanged } from './creator/myMesSection';
+import {
+  buildStylePanel,
+  getStyleTargetColor,
+  isStyleColorTargetActive,
+  noteStyleUndoRedo,
+  onLockedLookChanged,
+  onStyleTargetChanged,
+  setStyleTargetColor,
+  styleWithLockedLook,
+} from './creator/stylePanel';
 import * as skinIO from './creator/skinIO';
 import * as undo from './creator/undo';
 import * as brush from './creator/brush';
@@ -54,6 +74,7 @@ import type { WardrobeLayerKey } from './creator/wardrobeLayers';
 import { createColorActions, extractColorsFromSkin } from './creator/swatches';
 import { createSkinGalleryApi } from './creator/skinGallery';
 import { creatorScope } from './creator/lifecycle';
+import { buildSkinCheckPanel, isSkinCheckRoute } from './creator/skinCheckPanel';
 import { mountPanels, type CreatorPanel } from './creator/panels';
 
 // --- Imports: events, state, lib, viewer ---
@@ -65,8 +86,9 @@ import {
   creatorSwatchPaletteSlice,
   creatorTexturePositionSlice,
   creatorToolsSlice,
+  creatorColorSlice,
 } from './state/creatorSlices';
-import { EDIT_MODE_2D, EDIT_MODE_3D, type DrawingTool, type EditMode, type PartSide } from './creator/api';
+import { EDIT_MODE_2D, EDIT_MODE_3D, EDIT_MODE_STYLE, type DrawingTool, type EditMode, type PartSide } from './creator/api';
 import {
   PAINT_BRUSH_SCHEMA_VERSION,
   PAINT_BRUSH_TOOL_CONFIG,
@@ -162,6 +184,10 @@ const wardrobeApi = createWardrobeApi({
   animateModePanelIn: modePanelTransitions.animateModePanelIn,
   animateModePanelOut: modePanelTransitions.animateModePanelOut,
   getFocusedCreationEnabled: () => state.focusedCreationEnabled,
+  finalizeComposite: (data) => {
+    const styled = styleWithLockedLook(data);
+    return applyWornMe(styled ?? data) ?? styled;
+  },
 });
 
 const skinGalleryApi = createSkinGalleryApi({
@@ -244,7 +270,13 @@ function updateCanvasCursor(): void {
 }
 
 function performUndo(): void {
+  if (isTagUndoActive()) {
+    undoTagStroke();
+    updateAllUndoRedoButtons();
+    return;
+  }
   if (!blockyCtx) return;
+  noteStyleUndoRedo();
   undo.performUndo({
     undoStack: state.undoStack,
     redoStack: state.redoStack,
@@ -254,12 +286,24 @@ function performUndo(): void {
   creatorCanvasSlice.notify();
 }
 
+/** While a part is picked for painting, the buttons reflect the part strokes instead of the skin. */
 function updateAllUndoRedoButtons(): void {
+  if (isTagUndoActive()) {
+    const depth = tagUndoDepth();
+    undo.updateUndoRedoButtons(new Array(depth.undo), new Array(depth.redo));
+    return;
+  }
   undo.updateUndoRedoButtons(state.undoStack, state.redoStack);
 }
 
 function performRedo(): void {
+  if (isTagUndoActive()) {
+    redoTagStroke();
+    updateAllUndoRedoButtons();
+    return;
+  }
   if (!blockyCtx) return;
+  noteStyleUndoRedo();
   undo.performRedo({
     undoStack: state.undoStack,
     redoStack: state.redoStack,
@@ -303,28 +347,45 @@ export function updateHoverInfo(part: string | null, skinX: number, skinY: numbe
   reportTexturePosition(part, skinX, skinY, hoverColor);
 }
 
+/** Current color for the shared picker/swatches: the selected look part in the Me tab, else the paint color. */
+function getPickerColor(): string {
+  return (isStyleColorTargetActive() && getStyleTargetColor()) || state.currentColor;
+}
+
+/** Apply a color from the shared picker/swatches; in the Me tab it recolors the selected look part. */
+function applyPickerColor(hex: string, addToSwatchList = true, markAsUserSelected = true): void {
+  if (!isStyleColorTargetActive()) {
+    applyColorToUI(hex, addToSwatchList, markAsUserSelected);
+    return;
+  }
+  const normalized = hex.slice(0, 7).toLowerCase();
+  setStyleTargetColor(normalized);
+  if (addToSwatchList) addToSwatch(normalized);
+  creatorColorSlice.notify({ color: normalized });
+}
+
 function buildCreatorPanels(): void {
   const colorToolbarCtx = {
     getCurrentColor: () => state.currentColor,
     applyColor: applyColorToUI,
   };
   const colorPickerCtx = {
-    getCurrentColor: () => state.currentColor,
-    applyColor: applyColorToUI,
+    getCurrentColor: getPickerColor,
+    applyColor: applyPickerColor,
   };
   const swatchesCtx = {
     getSwatchColors: () =>
       state.activeSwatchPalette === 'history' ? state.swatchColors : state.skinSwatchColors,
     getSwatchColorsForPalette: (paletteId: 'history' | 'skin') =>
       paletteId === 'history' ? state.swatchColors : state.skinSwatchColors,
-    getCurrentColor: () => state.currentColor,
+    getCurrentColor: getPickerColor,
     getMaxSwatchCount: () => SWATCH_MAX,
     getActivePalette: () => state.activeSwatchPalette,
     setActivePalette: (paletteId: 'history' | 'skin') => {
       state.activeSwatchPalette = paletteId;
       creatorSwatchPaletteSlice.notify();
     },
-    applyColor: applyColorToUI,
+    applyColor: applyPickerColor,
     setSwatchColor: setSwatchAt,
   };
   const skinLayersCtx = {
@@ -371,6 +432,16 @@ function buildCreatorPanels(): void {
     updateCanvasCursor,
   };
 
+  onStyleTargetChanged((hex) => creatorColorSlice.notify({ color: hex }));
+  // Locked look toggled or its face finished loading: refresh the outfit shown in the Wardrobe.
+  creatorScope.track(onLockedLookChanged(() => {
+    if (state.editMode === 'wardrobe') void wardrobeApi.resolveWardrobeComposite();
+  }));
+  creatorScope.track(onTagEditingChanged(updateAllUndoRedoButtons));
+  creatorScope.track(onTagStrokeEnd(updateAllUndoRedoButtons));
+  creatorScope.track(onWornMeChanged(() => {
+    if (state.editMode === 'wardrobe') void wardrobeApi.resolveWardrobeComposite();
+  }));
   const panels: CreatorPanel[] = [
     { name: 'colorToolbar', mount: () => buildColorToolbar(colorToolbarCtx) },
     { name: 'colorPicker', mount: (scope) => buildColorPickerPanel(colorPickerCtx, scope) },
@@ -399,6 +470,37 @@ function buildCreatorPanels(): void {
       },
     },
     { name: 'armModel', mount: (scope) => buildArmModelPanel(scope) },
+    {
+      name: 'style',
+      mount: () =>
+        buildStylePanel({
+          getSkinCanvas,
+          onCanvasChange: () => {
+            if (blockyCtx) blockyEditor.renderToDisplay(blockyCtx);
+            creatorCanvasSlice.notify();
+          },
+          pushUndoLoad: (beforeData, afterData) => {
+            state.redoStack = [];
+            state.undoStack.push({ type: 'load', beforeData, afterData });
+            if (state.undoStack.length > UNDO_LIMIT) state.undoStack.shift();
+          },
+          updateUndoRedoButtons: updateAllUndoRedoButtons,
+          getSkinPath: () => creatorCurrentSkinPath,
+        }),
+    },
+    { name: 'skinTagCallouts', mount: (scope) => { scope.track(installGridTagging()); } },
+    {
+      name: 'skinCheck',
+      mount: (scope) =>
+        buildSkinCheckPanel(scope, {
+          getSkinPath: () => creatorCurrentSkinPath,
+          loadSkinFromPath: (path) => skinGalleryApi.loadSkinFromPath(path),
+          tryOnMe: (path) => {
+            location.hash = '#/creator/wardrobe';
+            window.setTimeout(() => void wardrobeApi.selectWardrobeOutfit(path), 0);
+          },
+        }),
+    },
     { name: 'armor', mount: () => buildArmorPanel() },
     { name: 'texturePosition', mount: (scope) => buildTexturePositionPanel(scope) },
     {
@@ -627,6 +729,8 @@ export function getEditMode(): EditMode {
 
 function syncCreatorModeUrl(mode: EditMode): void {
   if (document.body.dataset.route !== 'creator') return;
+  // Checking wardrobe skins keeps its own address while in the 2D and 3D tabs.
+  if (isSkinCheckRoute() && (mode === EDIT_MODE_2D || mode === EDIT_MODE_3D)) return;
   const nextHash = `#/creator/${mode}`;
   if (location.hash.toLowerCase() === nextHash) return;
   history.replaceState(null, '', `${location.pathname}${location.search}${nextHash}`);
@@ -662,6 +766,10 @@ export function setEditMode(
     previousMode,
     fromUserModeNavigation: options.fromUserModeNavigation === true,
   });
+  // The shared color picker edited the Me tab's look while there; show the paint color again.
+  if (previousMode === EDIT_MODE_STYLE && mode !== EDIT_MODE_STYLE) {
+    creatorColorSlice.notify({ color: state.currentColor });
+  }
 
   if (mode === 'wardrobe') {
     wardrobeApi.resetWardrobeSelections();

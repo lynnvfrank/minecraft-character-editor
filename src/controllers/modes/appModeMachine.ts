@@ -1,8 +1,9 @@
 /**
  * XState machine for application mode (route + creator submode).
- * Mirrors hash routing: home, creator (wardrobe|armor|3d|2d), preview, studio.
+ * Mirrors hash routing: home, creator (wardrobe|style|armor|3d|2d), preview, studio.
  */
 
+import { isSkinCheckHash } from '../../domain/skinCheckRoute';
 import { createMachine, createActor, fromCallback } from 'xstate';
 import { isEditMode, type EditMode } from '../../creator/api';
 
@@ -62,6 +63,7 @@ export const appModeMachine = createMachine({
           },
           { target: 'creator.3d', guard: ({ event }) => event.editMode === '3d' },
           { target: 'creator.2d', guard: ({ event }) => event.editMode === '2d' },
+          { target: 'creator.style', guard: ({ event }) => event.editMode === 'style' },
           { target: 'creator.armor', guard: ({ event }) => event.editMode === 'armor' }
         ],
         GO_PREVIEW: 'preview',
@@ -81,6 +83,7 @@ export const appModeMachine = createMachine({
             SET_EDIT_MODE: [
               { target: '3d', guard: ({ event }) => event.editMode === '3d' },
               { target: '2d', guard: ({ event }) => event.editMode === '2d' },
+              { target: 'style', guard: ({ event }) => event.editMode === 'style' },
               { target: 'armor', guard: ({ event }) => event.editMode === 'armor' }
             ]
           }
@@ -93,6 +96,7 @@ export const appModeMachine = createMachine({
             SET_EDIT_MODE: [
               { target: 'wardrobe', guard: ({ event }) => event.editMode === 'wardrobe' },
               { target: '2d', guard: ({ event }) => event.editMode === '2d' },
+              { target: 'style', guard: ({ event }) => event.editMode === 'style' },
               { target: 'armor', guard: ({ event }) => event.editMode === 'armor' }
             ]
           }
@@ -105,6 +109,7 @@ export const appModeMachine = createMachine({
             SET_EDIT_MODE: [
               { target: 'wardrobe', guard: ({ event }) => event.editMode === 'wardrobe' },
               { target: '3d', guard: ({ event }) => event.editMode === '3d' },
+              { target: 'style', guard: ({ event }) => event.editMode === 'style' },
               { target: 'armor', guard: ({ event }) => event.editMode === 'armor' }
             ]
           }
@@ -117,7 +122,21 @@ export const appModeMachine = createMachine({
             SET_EDIT_MODE: [
               { target: 'wardrobe', guard: ({ event }) => event.editMode === 'wardrobe' },
               { target: '3d', guard: ({ event }) => event.editMode === '3d' },
-              { target: '2d', guard: ({ event }) => event.editMode === '2d' }
+              { target: '2d', guard: ({ event }) => event.editMode === '2d' },
+              { target: 'style', guard: ({ event }) => event.editMode === 'style' }
+            ]
+          }
+        },
+        style: {
+          entry: ({ event }) => {
+            if (event && 'routeInfo' in event && event.routeInfo) applyRouteFromEvent(event.routeInfo);
+          },
+          on: {
+            SET_EDIT_MODE: [
+              { target: 'wardrobe', guard: ({ event }) => event.editMode === 'wardrobe' },
+              { target: '3d', guard: ({ event }) => event.editMode === '3d' },
+              { target: '2d', guard: ({ event }) => event.editMode === '2d' },
+              { target: 'armor', guard: ({ event }) => event.editMode === 'armor' }
             ]
           }
         }
@@ -141,6 +160,7 @@ export const appModeMachine = createMachine({
           },
           { target: 'creator.3d', guard: ({ event }) => event.editMode === '3d' },
           { target: 'creator.2d', guard: ({ event }) => event.editMode === '2d' },
+          { target: 'creator.style', guard: ({ event }) => event.editMode === 'style' },
           { target: 'creator.armor', guard: ({ event }) => event.editMode === 'armor' }
         ],
         GO_STUDIO: 'studio'
@@ -161,6 +181,7 @@ export const appModeMachine = createMachine({
           },
           { target: 'creator.3d', guard: ({ event }) => event.editMode === '3d' },
           { target: 'creator.2d', guard: ({ event }) => event.editMode === '2d' },
+          { target: 'creator.style', guard: ({ event }) => event.editMode === 'style' },
           { target: 'creator.armor', guard: ({ event }) => event.editMode === 'armor' }
         ]
       }
@@ -218,6 +239,8 @@ export function parseHashToRouteInfo(): RouteInfo {
   const hash = (location.hash || '#/').toLowerCase().replace(/\/$/, '') || '#/';
   if (hash === '#/preview') return { route: 'preview', creatorMode: null };
   if (hash === '#/studio') return { route: 'studio', creatorMode: null };
+  // Skin check: going through the wardrobe skins' parts in the 2D tab.
+  if (isSkinCheckHash(hash)) return { route: 'creator', creatorMode: '2d' };
   if (hash === '#/creator' || hash.startsWith('#/creator/')) {
     const modeSegment = hash.slice('#/creator/'.length);
     const creatorMode: EditMode = isEditMode(modeSegment) ? modeSegment : 'wardrobe';

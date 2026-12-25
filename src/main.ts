@@ -39,11 +39,12 @@ import {
   flushDeferredWardrobeLibraryPanelsAfterCamera,
   exportTo64x64DataURL,
 } from './creator';
-import { EDIT_MODE_ARMOR, EDIT_MODE_WARDROBE, type EditMode } from './creator/api';
+import { EDIT_MODE_ARMOR, EDIT_MODE_STYLE, EDIT_MODE_WARDROBE, type EditMode } from './creator/api';
 import { getArmorFocus, onArmorFocusChanged } from './creator/armorPanel';
 import { createArmorController } from './armor/armorController';
 import { ELYTRA, armorLoadoutSlice, getArmorLoadout } from './armor/catalog';
 import { getPreviewPreset } from './viewer/previewPresets';
+import { getStyleFocus, onStyleFocusChanged } from './creator/stylePanel';
 import { createCharacterController } from './controllers/character';
 import {
   type CharacterState,
@@ -75,6 +76,7 @@ import {
   getRouteFromMachine as getRoute,
   parseHashToRouteInfo,
 } from './controllers/modes/appModeMachine';
+import { isSkinCheckHash } from './domain/skinCheckRoute';
 import {
   createPreviewRouteController,
 } from './controllers/previewRoute';
@@ -149,6 +151,7 @@ import {
 import { createThumbnailCapture } from './viewer/thumbnailCapture';
 import { setupHeldItems } from './controllers/heldItemsSetup';
 import { createSkinCompositor, loadCachedImage } from './viewer/skinCompositor';
+import { setSkinDisplayRedraw } from './viewer/skinDisplayOverlay';
 import { registerCapture3DThumbnail, registerCapture3DPartThumbnail } from './viewer/capture3DThumbnail';
 import {
   initScene as initViewerScene,
@@ -172,6 +175,9 @@ import {
 const FALLBACK_SKINS: SkinEntry[] = [
   { path: '/wardrobe/skins/RunningboyRig.png', label: 'Default' }
 ];
+
+/** Skin shown on page load (temporary: a good base for testing Make it me). */
+const DEFAULT_SKIN_PATH = '/wardrobe/skins/2024_03_25_sasha-base--updated--22427415.png';
 
 const FALLBACK_ANIMATIONS: AnimationEntry[] = [
   { path: '/animations/animations.glb', key: 'bored', label: 'Bored' },
@@ -424,6 +430,7 @@ const creatorPreview = createCreatorPreviewController({
   getWorkSize: getCreatorWorkSize,
   onPreviewFrame: () => previewCamera.update(),
 });
+setSkinDisplayRedraw(creatorPreview.markDirty);
 const previewRuntime = createPreviewRouteRuntime({
   routeController: previewRouteController,
   camera: previewCamera,
@@ -518,7 +525,7 @@ function updateCreator3DViewPlacement() {
   const slot = document.getElementById('creator-3d-preview-slot');
   if (!appEl || !wrapper || !slot) return;
   const mode = getEditMode();
-  const show3DInMainArea = mode === '3d' || mode === 'wardrobe' || mode === 'armor';
+  const show3DInMainArea = mode === '3d' || mode === 'wardrobe' || mode === 'style' || mode === 'armor';
   if (show3DInMainArea) {
     const ctx = app.get('scene');
     if (appEl.parentElement !== wrapper) {
@@ -562,6 +569,40 @@ function setupArmorFocusCamera(): void {
     if (chest !== lastChest && getArmorFocus() === 'chest') focusCamera('chest');
     lastChest = chest;
   });
+}
+
+/** Me tab: opening My hair / My face frames the head; My skin tone (or nothing open) the full body. */
+function setupStyleFocusCamera(): void {
+  const moveCamera = (presetKey: 'head' | 'top' | 'fullOutfit') => {
+    const char = getCharacter(getPrimaryCharacterId());
+    if (!char) return;
+    const preset = getPreviewPreset(presetKey);
+    const origin = char.container.position;
+    const position = new THREE.Vector3(
+      preset.cameraPosition.x + origin.x,
+      preset.cameraPosition.y + origin.y,
+      preset.cameraPosition.z + origin.z
+    );
+    const target = new THREE.Vector3(
+      preset.cameraTarget.x + origin.x,
+      preset.cameraTarget.y + origin.y,
+      preset.cameraTarget.z + origin.z
+    );
+    void app.get('creatorPose').animateCameraToCreatorView({ position, target, fov: preset.fov ?? 35 });
+  };
+  const focusCamera = (section: ReturnType<typeof getStyleFocus>) => {
+    if (getRoute() !== 'creator' || getEditMode() !== EDIT_MODE_STYLE) return;
+    // Hair needs shoulders/back in view; the face wants a close-up.
+    moveCamera(section === 'face' ? 'head' : section === 'hair' ? 'top' : 'fullOutfit');
+  };
+  onStyleFocusChanged(focusCamera);
+  // Leaving the Me tab: don't strand the other modes on a hair/face close-up.
+  creatorModeSlice.subscribe((detail) => {
+    if (getRoute() !== 'creator') return;
+    if (detail.previousMode === EDIT_MODE_STYLE && detail.mode !== EDIT_MODE_STYLE) moveCamera('fullOutfit');
+  });
+  // Loaded straight into the Me tab: the panel announced its section before this hook existed.
+  window.setTimeout(() => focusCamera(getStyleFocus()), 300);
 }
 
 function setupCreatorPreviewDirtySubscription(): void {
@@ -1225,7 +1266,10 @@ async function main(): Promise<void> {
     };
   }
 
-  const initialSkin = skins.find((skin) => skin.path === FALLBACK_SKINS[0]?.path) ?? skins[0]!;
+  const initialSkin = 
+    skins.find((skin) => skin.path === DEFAULT_SKIN_PATH) ??
+    skins.find((skin) => skin.path === FALLBACK_SKINS[0]?.path) ??
+    skins[0]!;
   armModelState.setDetected(await detectArmModelFromPath(initialSkin.path));
   armModelState.notify(); // the creator panel may already be showing the pre-detection default
   const config = buildCharacterConfig(
@@ -1235,7 +1279,7 @@ async function main(): Promise<void> {
     ARM_MODEL_PATHS[armModelState.getResolved()]
   );
   characterController.loadCharacter(config, skins);
-  if (getRoute() === 'creator') {
+  if (getRoute() === 'creator' && !isSkinCheckHash(location.hash)) {
     await loadSkinFromPath(initialSkin.path);
   }
 
@@ -1270,6 +1314,7 @@ async function main(): Promise<void> {
   setupCreatorPreviewDirtySubscription();
   previewRuntime.installCaptureApi();
   setupArmorFocusCamera();
+  setupStyleFocusCamera();
   animationLoopController.animate();
 }
 

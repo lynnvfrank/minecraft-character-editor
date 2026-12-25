@@ -6,8 +6,9 @@
 export const EDIT_MODE_2D = '2d';
 export const EDIT_MODE_3D = '3d';
 export const EDIT_MODE_WARDROBE = 'wardrobe';
+export const EDIT_MODE_STYLE = 'style';
 export const EDIT_MODE_ARMOR = 'armor';
-export const EDIT_MODES = [EDIT_MODE_WARDROBE, EDIT_MODE_ARMOR, EDIT_MODE_3D, EDIT_MODE_2D] as const;
+export const EDIT_MODES = [EDIT_MODE_WARDROBE, EDIT_MODE_STYLE, EDIT_MODE_ARMOR, EDIT_MODE_3D, EDIT_MODE_2D] as const;
 export type EditMode = (typeof EDIT_MODES)[number];
 
 export function isEditMode(s: string): s is EditMode {

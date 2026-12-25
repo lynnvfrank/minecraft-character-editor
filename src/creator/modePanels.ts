@@ -16,17 +16,19 @@ export type ModePanelConfig = {
 
 export const MODE_PANEL_HIDDEN_CLASS = 'creator-mode-panel-hidden';
 export const MODE_PANEL_CONFIGS: readonly ModePanelConfig[] = [
-  { id: 'creator-save-download-panel', modes: ['wardrobe', 'armor', '2d', '3d'], enterFrom: 'left', exitTo: 'left' },
+  { id: 'creator-save-download-panel', modes: ['wardrobe', 'style', 'armor', '2d', '3d'], enterFrom: 'left', exitTo: 'left' },
   { id: 'creator-wardrobe-parts-panel', modes: ['wardrobe'], enterFrom: 'left', exitTo: 'left' },
   { id: 'creator-arm-model-panel', modes: ['wardrobe', '2d', '3d'], enterFrom: 'left', exitTo: 'left' },
   { id: 'creator-upper-right-panels-root', modes: ['wardrobe'], enterFrom: 'right', exitTo: 'right' },
   { id: 'creator-canvas-overlays-panel', modes: ['2d'], enterFrom: 'left', exitTo: 'left' },
+  { id: 'creator-parts-2d-panel', modes: ['2d', '3d'], enterFrom: 'right', exitTo: 'right' },
   { id: 'creator-layers-panel', modes: ['2d', '3d'], enterFrom: 'left', exitTo: 'left' },
   { id: 'creator-tools-panel', modes: ['2d', '3d'], enterFrom: 'bottom', exitTo: 'bottom' },
   { id: 'creator-undo-redo-panel', modes: ['2d', '3d'], enterFrom: 'bottom', exitTo: 'bottom' },
-  { id: 'creator-right-panels-group', modes: ['2d', '3d'], enterFrom: 'right', exitTo: 'right' },
+  { id: 'creator-right-panels-group', modes: ['style', '2d', '3d'], enterFrom: 'right', exitTo: 'right' },
   { id: 'creator-3d-preview-slot', modes: ['2d'], enterFrom: 'left', exitTo: 'left' },
   { id: 'creator-top-center-panels', modes: ['wardrobe', '3d'], enterFrom: 'top', exitTo: 'top' },
+  { id: 'creator-style-panel', modes: ['style'], enterFrom: 'left', exitTo: 'left' },
   { id: 'creator-armor-panel', modes: ['armor'], enterFrom: 'left', exitTo: 'left' },
   { id: 'creator-armor-choices', modes: ['armor'], enterFrom: 'right', exitTo: 'right' },
 ];
@@ -35,7 +37,7 @@ export const MODE_PANEL_CONFIGS: readonly ModePanelConfig[] = [
 export const MODE_TRANSITION_MS = 360;
 
 /** Panels that change size when shown, so the 3D view needs a resize afterwards. */
-const RESIZE_ON_SHOW_IDS = new Set(['creator-3d-preview-slot', 'creator-right-panels-group', 'creator-upper-right-panels-root']);
+const RESIZE_ON_SHOW_IDS = new Set(['creator-3d-preview-slot', 'creator-right-panels-group', 'creator-upper-right-panels-root', 'creator-style-panel']);
 
 export type ModePanelPlan = {
   /** Visible before and not after: animate out, then hide. */
@@ -97,11 +99,22 @@ export function setModePanelHidden(el: HTMLElement, hidden: boolean): void {
   el.classList.toggle(MODE_PANEL_HIDDEN_CLASS, hidden);
 }
 
+/**
+ * Plays the entrance, then drops the class once it lands: its leftover `will-change` keeps the panel
+ * on its own GPU layer, which blurs text when the panel sits at a fractional pixel.
+ */
 function animateModePanelIn(el: HTMLElement, dir: PanelDirection): void {
   clearModeAnimClasses(el);
   setModePanelHidden(el, false);
   void el.offsetWidth;
-  el.classList.add(getAnimClass('in', dir));
+  const cls = getAnimClass('in', dir);
+  el.classList.add(cls);
+  const onEnd = (e: AnimationEvent): void => {
+    if (e.target !== el) return;
+    el.removeEventListener('animationend', onEnd);
+    el.classList.remove(cls);
+  };
+  el.addEventListener('animationend', onEnd);
 }
 
 function animateModePanelOut(el: HTMLElement, dir: PanelDirection): void {
