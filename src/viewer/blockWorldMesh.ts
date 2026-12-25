@@ -1,10 +1,12 @@
 /**
  * Draws a BlockWorld (domain/blockWorld.ts): one InstancedMesh per block kind, sharing a unit box
  * and a small pixel-noise texture so flat colors read as blocks. Our own colors and procedural
- * texture, no game textures (see docs/ATTRIBUTION-ASSESSMENT.md).
+ * texture, no game textures (see docs/ATTRIBUTION-ASSESSMENT.md). Water is one mesh of its visible
+ * faces (waterFaces.ts).
  */
 import * as THREE from 'three';
 import type { BlockKind, BlockWorld } from '../domain/blockWorld';
+import { waterFaces } from './waterFaces';
 
 type KindStyle = {
   color: number;
@@ -138,6 +140,20 @@ export function createBlockWorldMesh(world: BlockWorld): BlockWorldMesh {
     });
     disposables.push(material);
     if (kind === 'lamp') lampMaterials.push(material);
+    if (kind === 'water') {
+      const { originX, originZ, cols, rows } = world;
+      const faces = waterFaces(blocks, { minX: originX, maxX: originX + cols, minZ: originZ, maxZ: originZ + rows });
+      const surface = new THREE.BufferGeometry();
+      surface.setAttribute('position', new THREE.Float32BufferAttribute(faces.positions, 3));
+      surface.setAttribute('normal', new THREE.Float32BufferAttribute(faces.normals, 3));
+      surface.setIndex(faces.indices);
+      disposables.push(surface);
+      material.color.setHex(style.color);
+      const water = new THREE.Mesh(surface, material);
+      water.name = `block-world-${kind}`;
+      group.add(water);
+      continue; // below ground, so never cut away
+    }
     const mesh = new THREE.InstancedMesh(geometry, material, blocks.length);
     mesh.name = `block-world-${kind}`;
     blocks.forEach((b, i) => {
