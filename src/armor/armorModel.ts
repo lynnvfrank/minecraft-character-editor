@@ -588,8 +588,13 @@ function slotKey(loadout: ArmorLoadout, slot: WornSlot, slim: boolean): string {
  * piece stays on until the new one is ready, so a change never blanks the rest of the outfit.
  * Safe to call every frame.
  */
-export function syncArmor(model: THREE.Object3D | null, loadout: ArmorLoadout, manifest: AvailableManifest | null, visible: boolean): void {
+export function syncArmor(model: THREE.Object3D | null, loadout: ArmorLoadout | null, manifest: AvailableManifest | null, visible: boolean): void {
   if (!model || !manifest) return;
+  if (!visible || !loadout?.show) {
+    const worn = attached.get(model);
+    if (worn) worn.root.visible = false;
+    return;
+  }
   const rig = getRig(model);
   if (!rig) return;
   let state = attached.get(model);
@@ -629,7 +634,7 @@ export function syncArmor(model: THREE.Object3D | null, loadout: ArmorLoadout, m
       trimSpares(st);
     });
   }
-  st.root.visible = visible && loadout.show;
+  st.root.visible = true;
 }
 
 function showSlot(st: Attached, slot: WornSlot, key: string): void {

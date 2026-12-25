@@ -1,5 +1,6 @@
 /**
- * Creator.Armor panels, laid out like the Wardrobe: the left panel lists the slots (whole set,
+ * Creator.Armor panels, laid out like the Wardrobe. "Wear armor" puts the selected character's
+ * armor on (off until asked for, per character). Below it the left panel lists the slots (whole set,
  * helmet, chestplate, leggings, boots, shield), each with a switch that puts the piece on or takes
  * it off without forgetting the choice. The right column shows the choices for the selected slot,
  * one box each (type, dye, trim, trim color, glint). The outfit is saved (armor/catalog.ts) and
@@ -179,22 +180,22 @@ function renderSlots(panel: HTMLElement, manifest: AvailableManifest, rerender: 
   const loadout = getArmorLoadout();
   panel.replaceChildren();
 
-  const row = (section: ArmorSection, title: string, depth: number, on: boolean, setOn: (l: ArmorLoadout, on: boolean) => void, wornLabel: string) => {
+  const row = (section: ArmorSection, title: string, depth: number, on: boolean, setOn: ((l: ArmorLoadout, on: boolean) => void) | null, wornLabel: string) => {
     const worn = createEl('input', { type: 'checkbox', className: 'creator-armor-worn', 'aria-label': wornLabel, title: on ? 'Take it off' : 'Put it on' });
     worn.checked = on;
     worn.addEventListener('click', (e) => e.stopPropagation());
     worn.addEventListener('keydown', (e) => e.stopPropagation());
-    worn.addEventListener('change', () => updateArmorLoadout((l) => setOn(l, worn.checked)));
+    worn.addEventListener('change', () => updateArmorLoadout((l) => setOn?.(l, worn.checked)));
     const selected = selectedSection === section;
     const iconPath = currentIcon(manifest, loadout, section);
     const pill = createEl('div', {
-      className: `creator-wardrobe-parts-btn creator-armor-slot${selected ? ' active' : ''}${on ? '' : ' off'}`,
+      className: `creator-wardrobe-parts-btn creator-armor-slot${selected ? ' active' : ''}${on && loadout.show ? '' : ' off'}`,
       role: 'button',
       tabindex: '0',
       title,
       'aria-pressed': String(selected),
     },
-      worn,
+      ...(setOn ? [worn] : []),
       createEl('span', { className: 'creator-wardrobe-layer-label' }, title),
       ...(iconPath ? [createEl('span', { className: 'creator-wardrobe-layer-icons', 'aria-hidden': 'true' }, icon(iconPath, title))] : [])
     );
@@ -218,10 +219,15 @@ function renderSlots(panel: HTMLElement, manifest: AvailableManifest, rerender: 
     return r;
   };
 
+  const wearRow = checkRow('Wear armor', loadout.show, (on) => updateArmorLoadout((l) => (l.show = on)));
+  wearRow.classList.add('creator-armor-wear');
+  wearRow.title = 'Put armor on this character, here and in the village';
+
   panel.append(
     createEl('div', { className: 'creator-layers-panel-title creator-panel-title' }, 'Armor'),
+    wearRow,
     createEl('div', { className: 'creator-wardrobe-parts-tree', role: 'tree', 'aria-label': 'Armor pieces' },
-      row('all', 'Full outfit', 0, loadout.show, (l, on) => (l.show = on), 'Show armor'),
+      row('all', 'Full outfit', 0, true, null, ''),
       createEl('div', { className: 'creator-wardrobe-layer-children' },
         ...ARMOR_SLOTS.map((slot) => {
           const title = slot === 'chest' && loadout.chest.material === ELYTRA ? 'Elytra' : SLOT_TITLES[slot];

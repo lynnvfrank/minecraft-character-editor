@@ -1141,7 +1141,9 @@ async function main(): Promise<void> {
   }
 
   const armor = createArmorController({
-    getModel: () => getCharacter(getPrimaryCharacterId())?.model ?? null,
+    getPrimary: () => getCharacter(getPrimaryCharacterId()),
+    getCharacters: () => Object.values(getSceneContext().characters),
+    keyOf: outfitResidents.keyOf,
     getEditMode,
   });
   const onFrameUpdate = (route: AppRoute) => {

@@ -132,6 +132,11 @@ body[data-route="creator"][data-edit-mode="armor"] #creator-hover-info-panel {
   gap: 0.4rem;
   cursor: pointer;
 }
+.creator-armor-wear {
+  padding: 0.35rem 0.5rem;
+  margin-bottom: 0.35rem;
+  font-weight: 600;
+}
 .creator-armor-actions {
   display: flex;
   flex-wrap: wrap;

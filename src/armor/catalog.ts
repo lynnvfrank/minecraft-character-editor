@@ -1,8 +1,10 @@
 /**
  * What armor exists (public/armor/manifest.json, written by scripts/extract-armor-textures.mjs
- * from the Minecraft jar on this computer) and what the character wears (saved in localStorage).
+ * from the Minecraft jar on this computer) and what the selected character wears (each
+ * character has its own outfit, see armor/loadoutStore.ts).
  */
 import { createSubscribable } from '../lib/subscribable';
+import { createArmorLoadoutStore } from './loadoutStore';
 
 export const ARMOR_BASE_URL = '/armor/';
 
@@ -81,7 +83,7 @@ export type ShieldLook = {
   glint: boolean;
 };
 export type ArmorLoadout = {
-  /** Master switch: hide every piece without forgetting the outfit. */
+  /** Wearing armor at all; off keeps the outfit for later. */
   show: boolean;
   head: PieceLook;
   chest: PieceLook;
@@ -90,12 +92,10 @@ export type ArmorLoadout = {
   shield: ShieldLook;
 };
 
-const STORAGE_KEY = 'blockygotchi.armor.v1';
-
 const piece = (material: string): PieceLook => ({ on: true, material, trim: null, dye: null, glint: false });
 
 export const DEFAULT_LOADOUT: ArmorLoadout = {
-  show: true,
+  show: false,
   head: piece('diamond'),
   chest: piece('diamond'),
   legs: piece('diamond'),
@@ -103,27 +103,49 @@ export const DEFAULT_LOADOUT: ArmorLoadout = {
   shield: { on: false, base: null, pattern: null, patternColor: 'white', glint: false },
 };
 
-function loadLoadout(): ArmorLoadout {
+let store: ReturnType<typeof createArmorLoadoutStore> | null = null;
+function getStore() {
+  store ??= createArmorLoadoutStore(browserStorage(), DEFAULT_LOADOUT);
+  return store;
+}
+
+/** Null when storage is blocked. */
+function browserStorage(): Storage | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return structuredClone(DEFAULT_LOADOUT);
-    const saved = JSON.parse(raw) as Partial<ArmorLoadout>;
-    const merged = structuredClone(DEFAULT_LOADOUT);
-    merged.show = saved.show ?? merged.show;
-    for (const slot of ARMOR_SLOTS) merged[slot] = { ...merged[slot], ...saved[slot] };
-    merged.shield = { ...merged.shield, ...saved.shield };
-    return merged;
+    return window.localStorage;
   } catch {
-    return structuredClone(DEFAULT_LOADOUT);
+    return null;
   }
 }
 
+/** The character being dressed (the selected one) and its outfit. */
+let characterKey: string | null = null;
 let loadout: ArmorLoadout | null = null;
 export const armorLoadoutSlice = createSubscribable();
 
+/** Dress `key` from now on; subscribers hear about it when the character changes. */
+export function setArmorCharacter(key: string | null): void {
+  if (key === characterKey) return;
+  characterKey = key;
+  loadout = null;
+  preview = null;
+  armorLoadoutSlice.notify();
+}
+
+/** The selected character's outfit; `show` is false until its armor is switched on. */
 export function getArmorLoadout(): ArmorLoadout {
-  loadout ??= loadLoadout();
+  loadout ??= getStore().editable(characterKey);
   return loadout;
+}
+
+/** Any character's outfit, or null if it was never given one. */
+export function getArmorLoadoutOf(key: string): ArmorLoadout | null {
+  return getStore().get(key);
+}
+
+/** The character wearing skin `from` was kept as design `to`: bring its armor along. */
+export function carryArmor(from: string, to: string): void {
+  getStore().carry(from, to);
 }
 
 let preview: ArmorLoadout | null = null;
@@ -151,11 +173,7 @@ export function updateArmorLoadout(change: (l: ArmorLoadout) => void): void {
   preview = null;
   const l = getArmorLoadout();
   change(l);
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(l));
-  } catch {
-    /* storage full or disabled: keep the outfit for this session */
-  }
+  getStore().set(characterKey, l);
   armorLoadoutSlice.notify();
 }
 
