@@ -15,6 +15,7 @@ import {
 import { cloneImageData } from './canvasCoords';
 import { CREATOR_WARDROBE_LIBRARY_PANEL_TRANSITION_MS } from '../config/creatorWardrobeMotion';
 import { clearModeAnimClasses, setModePanelHidden } from './modePanels';
+import { createSkinOrigins } from './shownSkins';
 import type { SkinEntry } from '../domain';
 import {
   areWardrobeLayersSameDualLibraryPair,
@@ -64,10 +65,16 @@ export type WardrobeDeps = {
   getFocusedCreationEnabled: () => boolean;
   /** Optional last pass over the composed outfit (e.g. the locked "Make it me" look). */
   finalizeComposite?: (data: ImageData) => ImageData | null;
+  /** What a skin was before its arms were refitted, or null if they weren't. */
+  unfitArms?: (data: Uint8ClampedArray) => Uint8ClampedArray | null;
 };
 
 export type WardrobeApi = {
   captureWardrobeBaseFromCurrentCanvas: (path?: string | null) => void;
+  /** The outfit as composed, when `shown` is that outfit after the final pass; else null. */
+  getComposedOutfit: (shown: Uint8ClampedArray) => Uint8ClampedArray | null;
+  /** A skin was just loaded: it is an outfit of its own, whatever it looks like. */
+  noteSkinLoaded: (loaded: Uint8ClampedArray) => void;
   applyWardrobePartSelection: (part: WardrobePartKey, path: string | null) => Promise<void>;
   selectWardrobeOutfit: (path: string) => Promise<void>;
   resolveWardrobeComposite: () => Promise<void>;
@@ -106,6 +113,7 @@ export function createWardrobeApi(deps: WardrobeDeps): WardrobeApi {
   let wardrobeCompositeToken = 0;
   let wardrobeBaseSkinPath: string | null = null;
   let wardrobeBaseSkinData: ImageData | null = null;
+  const composedOutfits = createSkinOrigins();
   let wardrobeLibrariesLoaded = false;
   let wardrobeLibrariesPromise: Promise<void> | null = null;
   const wardrobeImageCache = new Map<string, Promise<HTMLImageElement>>();
@@ -276,6 +284,9 @@ export function createWardrobeApi(deps: WardrobeDeps): WardrobeApi {
     if (!getCreatorCanvasPopulated()) return;
     const snapshot = captureCanvasImageData(getSkinCanvas());
     if (!snapshot) return;
+    // Coming back with the outfit still on the canvas: start from it as composed, not as finished.
+    const source = composedOutfits.sourceOf(snapshot.data) ?? deps.unfitArms?.(snapshot.data);
+    if (source) snapshot.data.set(source);
     wardrobeBaseSkinData = snapshot;
     wardrobeBaseSkinPath = path;
   }
@@ -397,7 +408,9 @@ export function createWardrobeApi(deps: WardrobeDeps): WardrobeApi {
     if (!isHoverPreviewPass) {
       wardrobeBaseSkinData = cloneImageData(composed);
     }
-    applyProgrammaticCanvasImage(deps.finalizeComposite?.(composed) ?? composed);
+    const shown = deps.finalizeComposite?.(composed) ?? composed;
+    composedOutfits.remember(shown.data, composed.data);
+    applyProgrammaticCanvasImage(shown);
     renderToDisplay();
     updateAllUndoRedoButtons();
   }
@@ -568,6 +581,8 @@ export function createWardrobeApi(deps: WardrobeDeps): WardrobeApi {
 
   return {
     captureWardrobeBaseFromCurrentCanvas,
+    getComposedOutfit: composedOutfits.sourceOf,
+    noteSkinLoaded: composedOutfits.forget,
     applyWardrobePartSelection,
     selectWardrobeOutfit,
     resolveWardrobeComposite,
