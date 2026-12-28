@@ -16,6 +16,7 @@
     "preview": "vite preview",
     "test": "node --import tsx --test \"src/**/*.test.ts\"",
     "wardrobe:generate": "node scripts/generate-skins-manifest.js && npx tsx scripts/generate-wardrobe-parts.ts && node scripts/generate-skin-previews.js",
+    "marks:share": "npx tsx scripts/share-skin-marks.ts",
     "wardrobe:clean": "node scripts/clear-previews.js wardrobe",
     "animations:generate": "node scripts/pack-animations.mjs",
     "assets:generate": "node scripts/generate-skins-manifest.js && node scripts/pack-animations.mjs && npx tsx scripts/generate-wardrobe-parts.ts && node scripts/generate-skin-previews.js && node scripts/extract-armor-textures.mjs",
