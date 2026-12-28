@@ -5,7 +5,7 @@
  */
 import { TAG_SIZE, setTag, tagAt, tagColor, type SkinTag, type SkinTagMap } from '../styler/skinTags';
 import { highlightTexels, traceOutlines, tracePixelOutlines } from '../styler/tagHighlight';
-import { suggestSimilarPixels } from '../styler/tagSuggest';
+import { suggestExactPixels, suggestSimilarPixels } from '../styler/tagSuggest';
 import { detectArmModelFromRGBA } from '../skin/armModel';
 import { normalizeSkin, type SkinPixels } from '../styler/skinStyler';
 import { requestSkinDisplayRedraw, setSkinDisplayDecorator } from '../viewer/skinDisplayOverlay';
@@ -33,6 +33,7 @@ export function setEditedTagMap(next: SkinTagMap | null): void {
   map = next;
   seeds.clear();
   painted.clear();
+  lastStroke.clear();
   suggestion = null;
   undoStack.length = 0;
   redoStack.length = 0;
@@ -63,8 +64,38 @@ let skin: SkinPixels | null = null;
 const seeds = new Map<SkinTag, Set<number>>();
 /** The part each pixel was last painted as by hand: suggestions never take those back. */
 const painted = new Map<number, SkinTag>();
+/** Pixels the latest stroke touched, whether or not it changed them: the samples for exact color. */
+const lastStroke = new Set<number>();
 let suggestion: { tag: SkinTag; pixels: Set<number> } | null = null;
 let slimArms = false;
+
+const EXACT_COLOR_KEY = 'blockygotchi.partsExactColor.v1';
+
+function loadExactColor(): boolean {
+  try {
+    return localStorage.getItem(EXACT_COLOR_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+let exactColor = loadExactColor();
+
+/** Suggest only pixels of exactly the color just painted, instead of similar colors and shades. */
+export function isExactColor(): boolean {
+  return exactColor;
+}
+
+export function setExactColor(on: boolean): void {
+  exactColor = on;
+  try {
+    localStorage.setItem(EXACT_COLOR_KEY, on ? '1' : '0');
+  } catch {
+    // Storage full or blocked: the choice still holds until reload.
+  }
+  refreshSuggestion();
+  emit();
+}
 
 export function setTagSkin(next: SkinPixels | null): void {
   skin = next ? normalizeSkin(next).image : null;
@@ -75,13 +106,15 @@ export function setTagSkin(next: SkinPixels | null): void {
 
 function refreshSuggestion(): void {
   const tag = brush;
-  const samples = tag ? seeds.get(tag) : null;
+  const samples = exactColor ? lastStroke : tag ? seeds.get(tag) : null;
   if (!map || !skin || !tag || tag === 'empty' || !samples?.size) {
     suggestion = null;
     return;
   }
   const blocked = new Set([...painted].filter(([, t]) => t !== tag).map(([i]) => i));
-  const pixels = suggestSimilarPixels(skin, map, tag, samples, blocked, slimArms);
+  const pixels = exactColor
+    ? suggestExactPixels(skin, map, tag, samples, blocked)
+    : suggestSimilarPixels(skin, map, tag, samples, blocked, slimArms);
   suggestion = pixels.length ? { tag, pixels: new Set(pixels) } : null;
 }
 
@@ -177,8 +210,12 @@ export function redoTagStroke(): boolean {
 export function tagBrushPaint(skinX: number, skinY: number): void {
   const label = getTagBrush();
   if (!map || !label) return;
-  if (!stroking) strokeStart = new Uint8Array(map.labels);
+  if (!stroking) {
+    strokeStart = new Uint8Array(map.labels);
+    lastStroke.clear();
+  }
   stroking = true;
+  lastStroke.add(skinY * TAG_SIZE + skinX);
   if (setTag(map, skinX, skinY, label)) {
     // Only pixels the stroke changed are samples: brushing over the part already there says nothing new.
     const i = skinY * TAG_SIZE + skinX;

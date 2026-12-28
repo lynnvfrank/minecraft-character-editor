@@ -168,3 +168,27 @@ export function suggestSimilarPixels(
   }
   return added;
 }
+
+/**
+ * Pixels (y * 64 + x) to add to `tag` because they are exactly the color of one of the `seeds`,
+ * anywhere on the skin and on both layers. For skins where hair and clothes have similar colors,
+ * which `suggestSimilarPixels` can't tell apart.
+ */
+export function suggestExactPixels(
+  skin: SkinPixels,
+  map: SkinTagMap,
+  tag: SkinTag,
+  seeds: Iterable<number>,
+  blocked: ReadonlySet<number> = new Set(),
+): number[] {
+  if (skin.width !== TAG_SIZE || skin.height !== TAG_SIZE) return [];
+  const label = tagIndex(tag);
+  const visible = (i: number) => skin.data[i * 4 + 3]! > 0;
+  const colorKey = (i: number) => (skin.data[i * 4]! << 16) | (skin.data[i * 4 + 1]! << 8) | skin.data[i * 4 + 2]!;
+  const colors = new Set([...seeds].filter((i) => map.labels[i] === label && visible(i)).map(colorKey));
+  const added: number[] = [];
+  for (let i = 0; i < map.labels.length; i++) {
+    if (map.labels[i] !== label && visible(i) && !blocked.has(i) && colors.has(colorKey(i))) added.push(i);
+  }
+  return added;
+}

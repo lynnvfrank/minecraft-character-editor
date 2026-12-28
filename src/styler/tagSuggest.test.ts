@@ -2,7 +2,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { type RGBA, createSkinPixels, setPixel } from './skinStyler';
 import { createTagMap, setTag } from './skinTags';
-import { suggestSimilarPixels, suggestTolerance } from './tagSuggest';
+import { suggestExactPixels, suggestSimilarPixels, suggestTolerance } from './tagSuggest';
 
 const ORANGE: RGBA = [220, 120, 40, 255];
 const ORANGE_SHADOW: RGBA = [150, 82, 28, 255];
@@ -48,6 +48,22 @@ describe('suggestSimilarPixels', () => {
 
   test('varied samples reach further than one color', () => {
     assert.ok(suggestTolerance([ORANGE, ORANGE_SHADOW]) > suggestTolerance([ORANGE]));
+  });
+});
+
+describe('suggestExactPixels', () => {
+  test('finds the painted color anywhere, but not its shades', () => {
+    const map = createTagMap();
+    setTag(map, 0, 10, 'hair');
+    setTag(map, 1, 10, 'outfit');
+    assert.deepEqual(suggestExactPixels(sheet(), map, 'hair', [at(0, 10)]), [at(1, 10), at(3, 10), at(5, 10), at(30, 30)]);
+  });
+
+  test('leaves pixels painted as something else, and needs a sample of the part', () => {
+    const map = createTagMap();
+    setTag(map, 0, 10, 'hair');
+    assert.ok(!suggestExactPixels(sheet(), map, 'hair', [at(0, 10)], new Set([at(1, 10)])).includes(at(1, 10)));
+    assert.deepEqual(suggestExactPixels(sheet(), map, 'hair', [at(6, 10)]), []);
   });
 });
 
