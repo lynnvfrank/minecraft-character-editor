@@ -639,6 +639,40 @@ body[data-route="creator"] .creator-parts-2d-panel {
   flex: 0 0 auto;
 }
 
+/* Exact color: a switch under the parts list. */
+.creator-style-parts-exact {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  min-height: 30px;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.8rem;
+}
+.creator-style-parts-exact-track {
+  flex: 0 0 auto;
+  width: 1.7rem;
+  height: 0.95rem;
+  border-radius: 999px;
+  background: rgba(var(--fg-rgb), 0.3);
+}
+.creator-style-parts-exact-track::before {
+  content: '';
+  display: block;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin: 0.125rem;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.12s ease;
+}
+.creator-style-parts-exact[aria-checked='true'] .creator-style-parts-exact-track {
+  background: rgb(47, 123, 255);
+}
+.creator-style-parts-exact[aria-checked='true'] .creator-style-parts-exact-track::before {
+  transform: translateX(0.75rem);
+}
+
 /* Skin check (#/skins/NAME): step through the wardrobe skins and mark each one's parts checked. */
 .creator-skin-check-panel {
   display: flex;

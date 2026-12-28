@@ -20,11 +20,13 @@ import {
   acceptTagSuggestion,
   getEditedTagMap,
   getTagSuggestion,
+  isExactColor,
   setTagSkin,
   getTagBrush,
   onTagEditingChanged,
   onTagStrokeEnd,
   setEditedTagMap,
+  setExactColor,
   setTagBrush,
   onTagUnderPointerChanged,
   setTagFocusPreview,
@@ -147,7 +149,14 @@ function buildPalette() {
   const suggestions = createEl('datalist', { id: listId });
   const addBtn = createEl('button', { type: 'button', className: 'creator-tools-panel-btn creator-style-parts-add-btn', title: 'Add this part and start painting it' }, 'Add');
   const addRow = createEl('div', { className: 'creator-style-parts-add' }, addInput, addBtn, suggestions);
-  el.append(list);
+  const exactBtn = createEl('button', {
+    type: 'button',
+    className: 'creator-tools-panel-btn creator-style-parts-exact',
+    role: 'switch',
+    title: 'On: suggest every pixel of exactly the color you paint, anywhere on the skin. Off: suggest similar colors and shades nearby.',
+  }, createEl('span', {}, 'Exact color'), createEl('span', { className: 'creator-style-parts-exact-track', 'aria-hidden': 'true' }));
+  exactBtn.addEventListener('click', () => setExactColor(!isExactColor()));
+  el.append(list, exactBtn);
 
   const brushLine = createEl('div', { className: 'creator-style-parts-brush', role: 'status' });
   const stopBtn = createEl('button', { type: 'button', className: 'creator-tools-panel-btn creator-style-parts-stop', title: 'Stop painting parts (Esc)' }, 'Stop');
@@ -202,7 +211,7 @@ function buildPalette() {
       const accept = createEl('button', {
         type: 'button',
         className: 'creator-tools-panel-btn creator-style-parts-suggest',
-        title: `Add ${suggest.count} similar pixel${suggest.count === 1 ? '' : 's'} to ${name.toLowerCase()} (Tab). Undo takes them back.`,
+        title: `Add ${suggest.count} ${isExactColor() ? 'matching' : 'similar'} pixel${suggest.count === 1 ? '' : 's'} to ${name.toLowerCase()} (Tab). Undo takes them back.`,
       }, `+${suggest.count}`);
       accept.style.setProperty('--suggest-color', tagColor(tag));
       accept.addEventListener('click', () => acceptTagSuggestion());
@@ -215,7 +224,7 @@ function buildPalette() {
   const render = () => {
     const { enabled, counts, brush } = last;
     // Rebuilding the rows under the mouse would swallow a click, so only rebuild when they change.
-    const key = JSON.stringify([enabled, brush, last.suggest, addedParts, counts ? [...counts] : null]);
+    const key = JSON.stringify([enabled, brush, last.suggest, isExactColor(), addedParts, counts ? [...counts] : null]);
     if (key === renderedKey) return;
     renderedKey = key;
     const listed = new Set<SkinTag>([...CORE_TAGS, ...addedParts, ...(counts?.keys() ?? [])]);
@@ -229,6 +238,8 @@ function buildPalette() {
     suggestions.replaceChildren(...PART_SUGGESTIONS
       .filter((name) => !listed.has(tagForName(name) ?? ''))
       .map((name) => createEl('option', { value: name })));
+    exactBtn.setAttribute('aria-checked', String(isExactColor()));
+    exactBtn.disabled = !enabled;
     addInput.disabled = !enabled;
     addBtn.disabled = !enabled;
     brushLine.hidden = brush == null;
