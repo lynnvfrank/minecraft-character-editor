@@ -1,0 +1,45 @@
+{
+  "routines": [
+    {
+      "id": "rise-and-shine",
+      "label": "Rise and shine",
+      "steps": [
+        { "type": "blend", "layers": [{ "name": "arm-stretching", "weight": 1, "timeScale": 2 }], "duration": 1.6 },
+        { "type": "animation", "name": "groove", "duration": 1.5 },
+        { "type": "animation", "name": "backflip", "duration": 2.15 },
+        { "type": "blend", "layers": [{ "name": "standing-thumbs-up", "weight": 1, "timeScale": 2 }], "duration": 1.6 }
+      ]
+    },
+    {
+      "id": "sass",
+      "label": "Sass",
+      "steps": [
+        { "type": "animation", "name": "shrugging", "duration": 2 },
+        { "type": "blend", "layers": [{ "name": "hard-head-nod", "weight": 1, "timeScale": 1.4 }], "duration": 1.5 },
+        { "type": "animation", "name": "groove", "duration": 1.5 },
+        { "type": "blend", "layers": [{ "name": "blow-akiss", "weight": 1, "timeScale": 2 }], "duration": 2 }
+      ]
+    },
+    {
+      "id": "show-off",
+      "label": "Show-off",
+      "steps": [
+        { "type": "animation", "name": "waving", "duration": 1.55 },
+        { "type": "animation", "name": "jump", "duration": 1.65 },
+        { "type": "blend", "layers": [{ "name": "groove", "weight": 0.7 }, { "name": "clapping", "weight": 0.3 }], "duration": 1.5 },
+        { "type": "blend", "layers": [{ "name": "pointing", "weight": 1, "timeScale": 2 }], "duration": 1.85 }
+      ]
+    },
+    {
+      "id": "boss",
+      "label": "Boss",
+      "steps": [
+        { "type": "animation", "name": "jab", "duration": 0.87 },
+        { "type": "animation", "name": "punch", "duration": 1 },
+        { "type": "animation", "name": "groove", "duration": 1.5 },
+        { "type": "animation", "name": "backflip", "duration": 2.15 },
+        { "type": "blend", "layers": [{ "name": "excited", "weight": 1, "timeScale": 2 }], "duration": 1.4 }
+      ]
+    }
+  ]
+}

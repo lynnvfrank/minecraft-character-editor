@@ -1,0 +1,58 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+base {
+	archivesName = 'daily-intro'
+}
+
+fabricApi {
+	configureTests {
+		createSourceSet = true
+		modId = "dailyintro-gametest"
+		enableGameTests = false
+		enableClientGameTests = true
+		eula = true
+	}
+}
+
+loom {
+	runs.configureEach {
+		// Its own folder for LWJGL's native libraries, so a running Minecraft cannot lock them.
+		vmArg "-Dorg.lwjgl.system.SharedLibraryExtractPath=${layout.buildDirectory.dir('lwjgl').get().asFile}"
+		// The test client's own folder is emptied on every run, so its clips live beside it.
+		vmArg "-Ddailyintro.clips=${layout.buildDirectory.dir('test-clips').get().asFile}"
+	}
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"
+	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+processResources {
+	def version = project.version
+	inputs.property "version", version
+
+	filesMatching("fabric.mod.json") {
+		expand "version": version
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 25
+	it.options.encoding = 'UTF-8'
+}
+
+java {
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+}
+
+test {
+	useJUnitPlatform()
+}
