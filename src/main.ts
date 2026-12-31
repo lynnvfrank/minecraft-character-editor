@@ -136,6 +136,7 @@ import { createBookmarkChips } from './ui/cameraBookmarkChips';
 import { createPhotoModeBar } from './ui/photoModeBar';
 import { partOfDay } from './lib/dayNight';
 import { captureStagePhoto } from './viewer/stagePhoto';
+import { installIntroExport } from './debug/introExport';
 import { createStudioController, type StudioController } from './controllers/studioController';
 import { createSavedSequencesStore } from './state/savedSequences';
 import { initSaveAndShare, saveRegistry } from './controllers/saveAndShare';
@@ -1254,6 +1255,14 @@ async function main(): Promise<void> {
   });
 
   if (import.meta.env.DEV) {
+    installIntroExport({
+      getCharacter: () => getCharacter(getPrimaryCharacterId()),
+      getSceneContext: () => sceneContext,
+      switchSkin: (path) => characterController.switchSkin(getPrimaryCharacterId(), path),
+      setModel: (path) => characterController.setModel(getPrimaryCharacterId(), path),
+      getFacing: () => animationManager.getFacing(),
+      isStudioActive: () => studio.isActive(),
+    });
     // Dev-only handle for poking at the home world from the console.
     (window as unknown as Record<string, unknown>).__world = {
       crowd,

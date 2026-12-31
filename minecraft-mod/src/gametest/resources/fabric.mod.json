@@ -1,0 +1,17 @@
+{
+	"schemaVersion": 1,
+	"id": "dailyintro-gametest",
+	"version": "1.0.0",
+	"name": "Daily Intro Client Tests",
+	"environment": "client",
+	"entrypoints": {
+		"fabric-client-gametest": [
+			"net.lynnv.dailyintro.gametest.DailyIntroClientGameTest"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.4",
+		"dailyintro": "*"
+	}
+}

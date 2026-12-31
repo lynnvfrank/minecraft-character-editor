@@ -1,0 +1,23 @@
+{
+	"schemaVersion": 1,
+	"id": "dailyintro",
+	"version": "${version}",
+	"name": "Daily Intro",
+	"description": "Plays a short dance clip of today's outfit when you wake up. Clips are recorded in the character editor's dance studio.",
+	"authors": [
+		"Lynn Frank"
+	],
+	"license": "MIT",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"net.lynnv.dailyintro.DailyIntroClient"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.4",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}
