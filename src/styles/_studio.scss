@@ -549,6 +549,258 @@ body[data-route='studio'] .studio-panel {
   opacity: 0.7;
 }
 
+// Timeline (src/ui/studioTimeline.ts): beside Home and left of the panel; above Home when narrow.
+.studio-timeline {
+  display: none;
+  position: absolute;
+  left: 17rem;
+  right: calc(340px + 1.5rem);
+  bottom: 0.75rem;
+  z-index: 19;
+  box-sizing: border-box;
+  padding: 0.45rem 0.6rem 0.5rem;
+  background: rgba(var(--panel-rgb), 0.92);
+  border: 1px solid rgba(var(--fg-rgb), 0.15);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(var(--shadow-rgb), 0.4);
+  color: var(--text);
+  font-size: 0.8rem;
+  user-select: none;
+
+  @media (max-width: 1250px) {
+    left: 0.75rem;
+    bottom: 5.6rem;
+  }
+}
+
+body[data-route='studio'] .studio-timeline {
+  display: block;
+}
+
+.studio-timeline.folded .studio-timeline-body,
+.studio-timeline.empty .studio-timeline-body,
+.studio-timeline.folded .studio-timeline-empty,
+.studio-timeline:not(.empty) .studio-timeline-empty {
+  display: none;
+}
+
+.studio-timeline-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+
+  .studio-btn {
+    padding: 0.2rem 0.5rem;
+  }
+
+  #studio-timeline-fold {
+    margin-left: auto;
+    padding: 0;
+    width: 1.6rem;
+    height: 1.6rem;
+  }
+}
+
+.studio-timeline-clock {
+  min-width: 6.2rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-timeline-empty {
+  margin: 0.4rem 0 0;
+}
+
+.studio-timeline-body {
+  display: flex;
+  margin-top: 0.4rem;
+  max-height: 34vh;
+  overflow-y: auto;
+}
+
+.studio-timeline-names {
+  flex: 0 0 4.6rem;
+}
+
+.studio-timeline-name,
+.studio-timeline-row {
+  height: 1.5rem;
+  margin-bottom: 0.2rem;
+
+  &.ruler {
+    height: 1.1rem;
+  }
+
+  &.steps {
+    height: 2rem;
+  }
+}
+
+.studio-timeline-name {
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  padding-right: 0.4rem;
+  font-size: 0.72rem;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0.75;
+}
+
+.studio-timeline-scroll {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: auto hidden;
+  cursor: col-resize;
+  touch-action: none;
+
+  &:focus-visible {
+    outline: 2px solid rgba(var(--fg-rgb), 0.45);
+    outline-offset: -2px;
+  }
+}
+
+.studio-timeline-canvas {
+  position: relative;
+  margin-left: 0.5rem; // room for the left half of a shot at 0
+}
+
+.studio-timeline-row {
+  position: relative;
+
+  &:not(.ruler) {
+    background: rgba(var(--fg-rgb), 0.05);
+    border-radius: 4px;
+  }
+
+  // A delayed dancer is still going when the intro ends.
+  &.backup {
+    overflow: hidden;
+  }
+}
+
+.studio-timeline-tick {
+  position: absolute;
+  bottom: 0;
+  padding-left: 0.2rem;
+  border-left: 1px solid rgba(var(--fg-rgb), 0.35);
+  font-size: 0.65rem;
+  line-height: 1;
+  opacity: 0.75;
+}
+
+.studio-timeline-step,
+.studio-timeline-copy {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  border: 1px solid rgba(var(--panel-rgb), 0.9);
+  border-radius: 4px;
+  background: hsl(var(--hue, 0) 60% 78%);
+  color: #1c2130;
+  cursor: grab;
+
+  &.pause {
+    background: rgba(var(--fg-rgb), 0.16);
+    color: var(--text);
+  }
+}
+
+.studio-timeline-copy {
+  opacity: 0.6;
+  cursor: ew-resize;
+}
+
+.studio-timeline-step {
+  &.selected {
+    box-shadow: inset 0 0 0 2px #4a66e0;
+  }
+
+  &.dragging {
+    z-index: 2;
+    opacity: 0.8;
+    cursor: grabbing;
+  }
+}
+
+.studio-timeline-label {
+  padding: 0 0.35rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.72rem;
+  pointer-events: none;
+}
+
+.studio-timeline-edge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: ew-resize;
+
+  &::after {
+    content: '';
+    position: absolute;
+    top: 25%;
+    right: 2px;
+    bottom: 25%;
+    width: 2px;
+    background: currentColor;
+    opacity: 0.4;
+  }
+}
+
+.studio-timeline-shot {
+  position: absolute;
+  top: 50%;
+  width: 0.8rem;
+  height: 0.8rem;
+  margin: -0.4rem 0 0 -0.4rem;
+  box-sizing: border-box;
+  transform: rotate(45deg);
+  background: #f2b84b;
+  border: 1px solid rgba(0, 0, 0, 0.45);
+  border-radius: 2px;
+  cursor: ew-resize;
+
+  &.selected {
+    box-shadow: 0 0 0 2px #4a66e0;
+  }
+
+  &.late {
+    opacity: 0.4;
+  }
+}
+
+.studio-timeline-playhead,
+.studio-timeline-drop {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  margin-left: -1px;
+  pointer-events: none;
+  background: #e0504a;
+  z-index: 3;
+}
+
+.studio-timeline-playhead.live {
+  opacity: 0.4;
+}
+
+.studio-timeline-drop {
+  background: #4a66e0;
+}
+
 @media (max-width: 640px) {
   .studio-panel {
     top: auto;
@@ -564,5 +816,9 @@ body[data-route='studio'] .studio-panel {
   .studio-clips-section {
     flex-basis: 10rem;
     min-height: 10rem;
+  }
+
+  .studio-timeline {
+    display: none !important; // no room beside the panel
   }
 }

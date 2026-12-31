@@ -83,6 +83,8 @@ export type IntroStudioSnapshot = {
   busy: 'loading' | 'saving' | 'recording' | 'exporting' | null;
   message: string;
   length: number;
+  /** Goes up each time another intro is put on stage. */
+  stageSerial: number;
 };
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -104,6 +106,7 @@ export function createIntroStudioController(deps: IntroStudioDeps) {
   let message = '';
   /** Set while an intro is being put on stage, so its own changes don't count as edits. */
   let opening = false;
+  let stageSerial = 0;
 
   const labelOf = (outfit: string) =>
     [...outfits, ...fromFiles].find((o) => o.name === outfit)?.label ??
@@ -163,6 +166,7 @@ export function createIntroStudioController(deps: IntroStudioDeps) {
   /** Put an intro on stage: its skin on the lead, its steps, camera and dancers. */
   async function stage(intro: DailyIntro, path: string | undefined): Promise<void> {
     opening = true;
+    stageSerial++;
     try {
       if (path) await dressLead(path);
       deps.stopTurntable();
@@ -217,7 +221,13 @@ export function createIntroStudioController(deps: IntroStudioDeps) {
       busy,
       message,
       length: totalDuration(deps.routine.get()),
+      stageSerial,
     }),
+    /** The name of the outfit or skin at this path. */
+    skinLabel: (path: string | null): string | null => {
+      const outfit = path && outfitNameOf(path);
+      return outfit ? labelOf(outfit) : null;
+    },
     getCast: (): readonly (string | null)[] => cast,
 
     load(): Promise<boolean> {
@@ -303,11 +313,17 @@ export function createIntroStudioController(deps: IntroStudioDeps) {
       return { keys: camera, center: center() };
     },
 
-    /** Add the current view as a shot at the start of the selected step (or of the intro). */
-    addShot(): void {
+    /** Put earlier camera moves and dancers' skins back (undo), or move shots on the timeline. */
+    setShotsAndCast(next: { camera: readonly IntroCameraKey[]; cast: readonly (string | null)[] }): void {
+      camera = fillShots(next.camera);
+      cast = [...next.cast];
+      edited();
+    },
+    /** Add the current view as a shot at `at`, or at the start of the selected step (or of the intro). */
+    addShot(at?: number): void {
       const shot = deps.studio.viewAsShot(center());
       if (!shot) return;
-      const t = stepStart(deps.routine.get(), deps.routine.selected() ?? 0);
+      const t = at ?? stepStart(deps.routine.get(), deps.routine.selected() ?? 0);
       camera = [...camera.filter((k) => k.t !== t), { t, ...shot }].sort((a, b) => a.t - b.t);
       edited();
     },

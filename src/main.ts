@@ -140,9 +140,10 @@ import { installIntroExport } from './debug/introExport';
 import { createIntroStudioController, type IntroStudioController } from './controllers/introStudioController';
 import { dressCharacter } from './controllers/dressCharacter';
 import { downloadFile } from './lib/downloadFile';
+import { createStudioTimelineController } from './controllers/studioTimelineController';
+import { createStudioTimeline } from './ui/studioTimeline';
 import { createStudioIntrosPanel } from './ui/studioIntrosPanel';
 import { exportIntroFile, fetchIntros, openIntroFile, recordIntro, saveIntro } from './services/dailyIntros';
-import type { ResolvedLayer } from './animation/studioMix';
 import { createStudioController, type StudioController } from './controllers/studioController';
 import { createSavedSequencesStore } from './state/savedSequences';
 import { initSaveAndShare, saveRegistry } from './controllers/saveAndShare';
@@ -976,6 +977,7 @@ async function main(): Promise<void> {
     getSceneContext,
     getLead: () => getCharacter(getPrimaryCharacterId()),
     getLeadWeights: () => studio.getSnapshot().applied,
+    getRoutineNear: studio.momentNear,
     getFacing: () => animationManager.getFacing(),
     getSettings: groupDance.get,
     loadCharacter: characterController.loadCharacter,
@@ -1010,6 +1012,19 @@ async function main(): Promise<void> {
     createStudioIntrosPanel({ mount: document.getElementById('studio-panel'), intros });
     void intros.load();
   }
+  createStudioTimeline({
+    mount: document.getElementById('studio-panel'),
+    timeline: createStudioTimelineController({
+      studio,
+      routine: studioPanel.routine,
+      dancers: groupDance,
+      intros,
+      snapBpm: () => (studioBeatStore.get().snap ? studioBeatStore.get().bpm : null),
+    }),
+    isOnStage: () => getRoute() === 'studio',
+    labelFor: studioPanel.routine.labelFor,
+    skinLabel: (path) => intros?.skinLabel(path) ?? null,
+  });
 
   const creatorPoseController = createCreatorPoseController({
     getCharacter,
@@ -1303,7 +1318,7 @@ async function main(): Promise<void> {
           groupDance.set(dancers ?? { count: 0 });
         },
         onStage: () => studioDancers.characters(),
-        update: (delta: number, weights: Map<string, ResolvedLayer>) => studioDancers.update(delta, 'studio', weights),
+        update: (delta, weights, routineNear) => studioDancers.update(delta, 'studio', weights, routineNear),
       },
     });
     // Dev-only handle for poking at the home world from the console.

@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { applyClipWeights, seekStepClips } from '../animation/clipWeights';
 import { INTRO_FOV, shotAt, shotPose } from '../animation/introCamera';
 import { routineWeightsAt, stepAtTime, toRoutineSteps, totalDuration } from '../animation/studioRoutine';
+import { routineMomentAt, type RoutineMoment } from '../animation/routineMoment';
 import type { ResolvedLayer } from '../animation/studioMix';
 import { introFrameSize, introStageCenter, type IntroCameraKey, type IntroDancers } from '../domain/dailyIntro';
 import { stageToWorld } from '../domain/groupDance';
@@ -30,7 +31,7 @@ export type IntroExportDeps = DressDeps & {
   dancers: {
     cast: (dancers: IntroDancers | null) => void;
     onStage: () => CharacterState[];
-    update: (delta: number, leadWeights: Map<string, ResolvedLayer>) => void;
+    update: (delta: number, leadWeights: Map<string, ResolvedLayer>, routineNear: (offset: number) => RoutineMoment) => void;
   };
 };
 
@@ -154,6 +155,7 @@ export function installIntroExport(deps: IntroExportDeps): void {
       const edgeMask = softEdgeMask(frameWidth, frameHeight);
 
       const dt = 1 / fps;
+      const clipLength = (name: string) => char.actions[name]?.getClip().duration ?? 0;
       let stepIndex = -1;
       for (let i = 0; i < frameCount; i++) {
         const weights = routineWeightsAt(steps, i * dt);
@@ -164,7 +166,7 @@ export function installIntroExport(deps: IntroExportDeps): void {
           seekStepClips(char.actions, steps[index]);
         }
         char.mixer.update(i === 0 ? 0 : dt);
-        if (group) deps.dancers.update(i === 0 ? 0 : dt, weights);
+        if (group) deps.dancers.update(i === 0 ? 0 : dt, weights, (offset) => routineMomentAt(steps, i * dt + offset, clipLength));
         const pose = shotPose(shotAt(cameraKeys, i * dt), center, facing);
         camera.position.copy(pose.position);
         camera.lookAt(pose.target.x, pose.target.y, pose.target.z);

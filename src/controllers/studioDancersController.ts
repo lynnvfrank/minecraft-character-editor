@@ -16,10 +16,13 @@
  * for the live mix and the routine preview alike) go into a short history. Each dancer gets the
  * weights from `offsetSec` ago on its own mixer. With no delay the clip times are copied from the
  * lead as well, so the group stays frame-exact; with a delay each clip starts where the lead's was
- * `offsetSec` earlier and then runs on its own clock.
+ * `offsetSec` earlier and then runs on its own clock. A routine is known ahead of time, so there a
+ * delayed dancer is simply put where the routine was `offsetSec` ago.
  */
 import * as THREE from 'three';
+import { applyClipWeights } from '../animation/clipWeights';
 import { logger } from '../lib';
+import type { RoutineMoment } from '../animation/routineMoment';
 import { createSnapshotHistory } from '../lib/snapshotHistory';
 import {
   formationOffsets,
@@ -51,6 +54,8 @@ export type StudioDancersDeps = {
   getLead: () => CharacterState | undefined;
   /** What the studio applies to the lead right now (`studio.getSnapshot().applied`). */
   getLeadWeights: () => ClipWeights;
+  /** The routine on screen `offset` seconds from now, so a delayed dancer is exactly that far behind. */
+  getRoutineNear?: (offset: number) => RoutineMoment | null;
   /** Visual heading of the lead (radians). */
   getFacing: () => number;
   getSettings: () => GroupDanceSettings;
@@ -231,6 +236,13 @@ export function createStudioDancersController(deps: StudioDancersDeps) {
     dancer.mixer.update(copiedTimes ? 0 : delta);
   }
 
+  /** Put one dancer exactly at a moment of the routine. */
+  function poseAt(dancer: CharacterState, moment: RoutineMoment): void {
+    applyClipWeights(dancer.actions, moment.weights);
+    for (const [name, time] of moment.times) if (dancer.actions[name]) dancer.actions[name]!.time = time;
+    dancer.mixer.update(0);
+  }
+
   /**
    * Frame the whole group the way the studio frames the lead alone, just centred on the group
    * and further back. Only on entering the studio, when the group changes shape and once more
@@ -253,7 +265,7 @@ export function createStudioDancersController(deps: StudioDancersDeps) {
   }
 
   /** Every frame, on every route (off stage it only cleans up). Call after the studio's own update. */
-  function update(delta: number, route: Route, leadWeights: ClipWeights = deps.getLeadWeights()): void {
+  function update(delta: number, route: Route, leadWeights: ClipWeights = deps.getLeadWeights(), routineNear = deps.getRoutineNear): void {
     adoptLoaded();
     const lead = deps.getLead();
     const settings = deps.getSettings();
@@ -309,6 +321,7 @@ export function createStudioDancersController(deps: StudioDancersDeps) {
       lastOffsetSec = offsetSec;
       for (const slot of slots) slot.char?.mixer.stopAllAction();
     }
+    const moment = offsetSec > 0 ? (routineNear?.(-offsetSec) ?? null) : null;
     const weights = history.at(clock - offsetSec) ?? leadWeights;
 
     const yaw = deps.getFacing();
@@ -322,7 +335,8 @@ export function createStudioDancersController(deps: StudioDancersDeps) {
       dancer.container.position.set(p.x + d.x, p.y, p.z + d.z);
       dancer.model.rotation.copy(lead.model.rotation);
       dancer.container.visible = true;
-      pose(dancer, lead, weights, offsetSec, delta);
+      if (moment) poseAt(dancer, moment);
+      else pose(dancer, lead, weights, offsetSec, delta);
     });
   }
 

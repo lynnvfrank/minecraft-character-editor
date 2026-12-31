@@ -55,6 +55,8 @@ export type StudioPanelApi = {
     sweeping: boolean;
     sweepPeriodSec: number;
     routineIndex: number | null;
+    /** A routine stands still at a moment picked on the timeline. */
+    routineHeld?: boolean;
     /** The routine is waiting for the beat's next bar line. */
     routinePending?: boolean;
   };
@@ -205,6 +207,7 @@ export function createStudioPanel(deps: StudioPanelDeps) {
   /** Step whose mix is loaded in the sliders ("Update step" writes back to it). */
   let selected: number | null = null;
   const routineListeners = new Set<() => void>();
+  const selectListeners = new Set<() => void>();
 
   function numInput(value: number, label: string): HTMLInputElement {
     const n = el('input', 'studio-input studio-input--num');
@@ -318,10 +321,13 @@ export function createStudioPanel(deps: StudioPanelDeps) {
   /** Every change to the draft goes through here: it ends a running preview and redraws. */
   function setDraft(next: readonly RoutineStep[], nextSelected: number | null) {
     const changed = next !== draft;
-    if (changed) studio.stopRoutine();
+    // Standing still on the timeline, it stays there: the timeline shows the changed routine.
+    if (changed && !studio.getSnapshot().routineHeld) studio.stopRoutine();
     draft = next;
+    const wasSelected = selected;
     selected = nextSelected != null && nextSelected < draft.length ? nextSelected : null;
     renderRoutine();
+    if (!changed && selected !== wasSelected) selectListeners.forEach((fn) => fn());
     if (changed) routineListeners.forEach((fn) => fn());
   }
 
@@ -400,6 +406,16 @@ export function createStudioPanel(deps: StudioPanelDeps) {
     stepEditor.replaceChildren(...rows, foot);
   }
 
+  /** Select a step and load it into the sliders. */
+  function pickStep(i: number) {
+    const s = draft[i];
+    if (!s) return;
+    if (s.type === 'blend') studio.setMix(blendStepToMix(s));
+    else studio.stopRoutine();
+    setDraft(draft, i);
+    say(s.type === 'blend' ? `Step ${i + 1} is in the sliders. Tweak it, then Update step, or change its moves below.` : '');
+  }
+
   function renderRoutine() {
     renderStepEditor();
     stepList.replaceChildren(
@@ -410,12 +426,7 @@ export function createStudioPanel(deps: StudioPanelDeps) {
         pick.type = 'button';
         pick.title = s.type === 'blend' ? 'Load this step into the sliders' : 'Pause';
         pick.setAttribute('aria-pressed', String(i === selected));
-        pick.addEventListener('click', () => {
-          if (s.type === 'blend') studio.setMix(blendStepToMix(s));
-          else studio.stopRoutine();
-          setDraft(draft, i);
-          say(s.type === 'blend' ? `Step ${i + 1} is in the sliders. Tweak it, then Update step, or change its moves below.` : '');
-        });
+        pick.addEventListener('click', () => pickStep(i));
         const dur = snapped() ? beatSelect(s.duration, `Step ${i + 1} length (beats)`) : numInput(s.duration, `Step ${i + 1} length (seconds)`);
         dur.addEventListener('change', () => {
           const sec = dur instanceof HTMLSelectElement ? beatSecs(dur) : Number(dur.value || NaN);
@@ -738,11 +749,17 @@ export function createStudioPanel(deps: StudioPanelDeps) {
     /** The Routine section's draft, for features that load and save whole routines. */
     routine: {
       get: () => draft,
-      set: (steps: readonly RoutineStep[]) => {
-        setDraft(steps, null);
+      set: (steps: readonly RoutineStep[], select: number | null = null) => {
+        setDraft(steps, select);
         say('');
       },
       selected: () => selected,
+      pick: pickStep,
+      onSelect: (listener: () => void) => {
+        selectListeners.add(listener);
+        return () => selectListeners.delete(listener);
+      },
+      labelFor,
       play: togglePlay,
       subscribe: (listener: () => void) => {
         routineListeners.add(listener);

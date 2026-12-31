@@ -123,7 +123,18 @@ The Studio's Intros section (dev server only) has both:
 - Only files whose source is `blockygotchi-intro/1` can be edited. A clip from another tool still
   plays in the game when it is put in `config/daily-intro/clips`.
 
+## The timeline
+
+Along the bottom of the Studio: steps, camera shots and backup dancers on one ruler. What it shows
+at any time comes from `src/animation/routineMoment.ts`, which the recorder also uses for dancers
+with a delay.
+
+- Drag the ruler to look at a moment. Space plays on from there; the arrow keys move one frame.
+- Drag a step to move it, or its right edge to change its length. S cuts it at the playhead.
+- Drag a camera shot to change its time. Shots and edges snap to each other; hold Alt to stop that.
+- Drag a backup dancer to change how far the group is behind.
+- Ctrl+Z undoes any change to steps, shots or dancers, also ones made in the panel.
+
 ## Not built yet
 
-1. A timeline in the Studio: steps, camera shots and dancers on one ruler, with a playhead to drag.
-2. Animated PNG in and out.
+- Animated PNG in and out.
