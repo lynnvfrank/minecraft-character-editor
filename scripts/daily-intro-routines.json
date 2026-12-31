@@ -1,44 +1,358 @@
 {
   "routines": [
     {
+      "id": "sorbet",
+      "label": "Sorbet: sweet and playful",
+      "outfit": "--3596618",
+      "steps": [
+        {"type": "blend", "layers": [{"name": "waving", "weight": 1}], "duration": 1.0},
+        {"type": "blend", "layers": [{"name": "jump", "weight": 1}], "duration": 1.7},
+        {"type": "blend", "layers": [{"name": "groove", "weight": 0.5}, {"name": "clapping", "weight": 0.5}], "duration": 1.5},
+        {"type": "blend", "layers": [{"name": "blow-akiss", "weight": 1, "timeScale": 1.3, "at": 1.2}], "duration": 2.2},
+        {"type": "blend", "layers": [{"name": "blow-akiss", "weight": 1, "timeScale": 0}], "duration": 0.6}
+      ],
+      "camera": [
+        {"t": 0, "yaw": -20, "zoom": 1.5, "lookY": 1.5},
+        {"t": 1.0, "yaw": 10, "zoom": 1, "lookY": 1.25},
+        {"t": 4.2, "yaw": 10, "zoom": 1, "lookY": 1.25},
+        {"t": 5.6, "yaw": -8, "zoom": 1.75, "lookY": 1.7}
+      ]
+    },
+    {
+      "id": "riviera",
+      "label": "Riviera: poised",
+      "outfit": "--fg-g",
+      "steps": [
+        {"type": "blend", "layers": [{"name": "formal-walk", "weight": 1}], "duration": 1.3},
+        {"type": "blend", "layers": [{"name": "shrugging", "weight": 1}], "duration": 2.0},
+        {"type": "blend", "layers": [{"name": "thinking", "weight": 1, "at": 0.5}], "duration": 1.4},
+        {"type": "blend", "layers": [{"name": "pointing", "weight": 1, "timeScale": 1.3, "at": 0.3}], "duration": 1.4},
+        {"type": "blend", "layers": [{"name": "pointing", "weight": 1, "timeScale": 0}], "duration": 0.9}
+      ],
+      "camera": [
+        {"t": 0, "yaw": -55, "zoom": 1.2, "lookY": 1.3},
+        {"t": 5.2, "yaw": 30, "zoom": 1.25, "lookY": 1.35},
+        {"t": 6.4, "yaw": 18, "zoom": 1.75, "lookY": 1.6}
+      ]
+    },
+    {
+      "id": "checkmate",
+      "label": "Checkmate: street",
+      "outfit": "-4282388",
+      "steps": [
+        {"type": "blend", "layers": [{"name": "hard-head-nod", "weight": 1, "timeScale": 1.5}], "duration": 1.2},
+        {"type": "blend", "layers": [{"name": "jab", "weight": 1}], "duration": 0.87},
+        {"type": "blend", "layers": [{"name": "punch", "weight": 1}], "duration": 1.0},
+        {"type": "blend", "layers": [{"name": "groove", "weight": 1, "timeScale": 1.3}], "duration": 1.0},
+        {"type": "blend", "layers": [{"name": "backflip", "weight": 1}], "duration": 2.17},
+        {"type": "blend", "layers": [{"name": "shrugging", "weight": 1, "timeScale": 1.2, "at": 0.3}], "duration": 1.0}
+      ],
+      "camera": [
+        {"t": 0, "yaw": 25, "zoom": 1.6, "lookY": 1.55, "height": -0.5},
+        {"t": 1.2, "yaw": -15, "zoom": 1.35, "lookY": 1.4, "height": -0.3},
+        {"t": 3.9, "yaw": 12, "zoom": 1, "lookY": 1.25, "height": 0.25},
+        {"t": 6.2, "yaw": 12, "zoom": 1, "lookY": 1.25},
+        {"t": 7.0, "yaw": 25, "zoom": 1.6, "lookY": 1.6}
+      ]
+    },
+    {
+      "id": "blush",
+      "label": "Blush: shy",
+      "outfit": "-4700231",
+      "steps": [
+        {"type": "blend", "layers": [{"name": "bashful", "weight": 1, "at": 1.0}], "duration": 1.8},
+        {"type": "blend", "layers": [{"name": "surprised", "weight": 1, "at": 0.6}], "duration": 1.2},
+        {"type": "blend", "layers": [{"name": "waving", "weight": 1, "timeScale": 0.9}], "duration": 1.0},
+        {"type": "blend", "layers": [{"name": "happy", "weight": 1, "timeScale": 1.2, "at": 2.0}], "duration": 1.5},
+        {"type": "blend", "layers": [{"name": "blow-akiss", "weight": 1, "timeScale": 1.4, "at": 1.3}], "duration": 1.5}
+      ],
+      "camera": [
+        {"t": 0, "yaw": 32, "zoom": 1.75, "lookY": 1.7},
+        {"t": 1.6, "yaw": 28, "zoom": 1.75, "lookY": 1.7},
+        {"t": 3.2, "yaw": -12, "zoom": 1.1, "lookY": 1.3},
+        {"t": 5.4, "yaw": -12, "zoom": 1.15, "lookY": 1.3},
+        {"t": 6.6, "yaw": 5, "zoom": 1.7, "lookY": 1.65}
+      ]
+    },
+    {
+      "id": "salt-air",
+      "label": "Salt Air: breezy",
+      "outfit": "-ocean-air-salty-hair",
+      "steps": [
+        {"type": "blend", "layers": [{"name": "arm-stretching", "weight": 1, "timeScale": 1.5, "at": 1.0}], "duration": 1.8},
+        {"type": "blend", "layers": [{"name": "groove", "weight": 0.6}, {"name": "happy", "weight": 0.4, "timeScale": 1.2}], "duration": 1.5},
+        {"type": "blend", "layers": [{"name": "jump", "weight": 1}], "duration": 1.7},
+        {"type": "blend", "layers": [{"name": "look-around", "weight": 1, "timeScale": 1.3, "at": 3.2}], "duration": 1.2},
+        {"type": "blend", "layers": [{"name": "waving", "weight": 1}], "duration": 0.9}
+      ],
+      "camera": [
+        {"t": 0, "yaw": 45, "zoom": 1.2, "lookY": 1.35},
+        {"t": 3.3, "yaw": -10, "zoom": 1, "lookY": 1.25},
+        {"t": 5.0, "yaw": -40, "zoom": 1.1, "lookY": 1.3},
+        {"t": 6.3, "yaw": -15, "zoom": 1.6, "lookY": 1.6}
+      ]
+    },
+    {
+      "id": "cherry-blanc",
+      "label": "Cherry Blanc: flirty",
+      "outfit": "002-swimsuit-on-planetminecraft-com",
+      "steps": [
+        {"type": "blend", "layers": [{"name": "pointing", "weight": 1, "timeScale": 1.2, "at": 0.4}], "duration": 1.3},
+        {"type": "blend", "layers": [{"name": "shrugging", "weight": 1, "at": 0.2}], "duration": 1.6},
+        {"type": "blend", "layers": [{"name": "groove", "weight": 1, "timeScale": 1.2}], "duration": 1.2},
+        {"type": "blend", "layers": [{"name": "blow-akiss", "weight": 1, "timeScale": 1.2, "at": 1.2}], "duration": 2.4},
+        {"type": "blend", "layers": [{"name": "blow-akiss", "weight": 1, "timeScale": 0}], "duration": 0.5}
+      ],
+      "camera": [
+        {"t": 0, "yaw": 22, "zoom": 1.6, "lookY": 1.55},
+        {"t": 1.3, "yaw": 22, "zoom": 1.6, "lookY": 1.55},
+        {"t": 2.9, "yaw": -10, "zoom": 1.05, "lookY": 1.25},
+        {"t": 4.1, "yaw": -10, "zoom": 1.05, "lookY": 1.25},
+        {"t": 5.6, "yaw": 8, "zoom": 1.75, "lookY": 1.72}
+      ]
+    },
+    {
+      "id": "aphrodite",
+      "label": "Aphrodite: regal",
+      "outfit": "2023_07_05_aphrodite--goddess-of-beauty-and-love--21761755",
+      "steps": [
+        {"type": "blend", "layers": [{"name": "quick-informal-bow", "weight": 1, "at": 0.5}], "duration": 1.9},
+        {"type": "blend", "layers": [{"name": "cast-spell", "weight": 1, "timeScale": 0.4}], "duration": 1.25},
+        {"type": "blend", "layers": [{"name": "cast-spell", "weight": 1, "timeScale": 0}], "duration": 0.6},
+        {"type": "blend", "layers": [{"name": "acknowledging", "weight": 1, "at": 0.4}], "duration": 0.9},
+        {"type": "blend", "layers": [{"name": "blow-akiss", "weight": 1, "timeScale": 1.2, "at": 1.2}], "duration": 2.4}
+      ],
+      "camera": [
+        {"t": 0, "yaw": -28, "zoom": 1.25, "lookY": 1.35, "height": -0.7},
+        {"t": 3.7, "yaw": 20, "zoom": 1.3, "lookY": 1.4, "height": -0.3},
+        {"t": 4.8, "yaw": 10, "zoom": 1.5, "lookY": 1.5, "height": 0.2},
+        {"t": 6.4, "yaw": 0, "zoom": 1.75, "lookY": 1.7, "height": 0.2}
+      ]
+    },
+    {
+      "id": "parfait",
+      "label": "Parfait: bubbly",
+      "outfit": "2023_07_29_loli-21841510",
+      "steps": [
+        {"type": "blend", "layers": [{"name": "excited", "weight": 1, "timeScale": 1.3, "at": 0.5}], "duration": 1.5},
+        {"type": "blend", "layers": [{"name": "jump", "weight": 1}], "duration": 1.7},
+        {"type": "blend", "layers": [{"name": "clapping", "weight": 1}], "duration": 1.5},
+        {"type": "blend", "layers": [{"name": "jump", "weight": 1}], "duration": 1.7},
+        {"type": "blend", "layers": [{"name": "waving", "weight": 1}], "duration": 0.8}
+      ],
+      "camera": [
+        {"t": 0, "yaw": -15, "zoom": 1.4, "lookY": 1.45},
+        {"t": 1.5, "yaw": 10, "zoom": 1, "lookY": 1.25},
+        {"t": 3.1, "yaw": 10, "zoom": 1, "lookY": 1.25},
+        {"t": 3.7, "yaw": -18, "zoom": 1.5, "lookY": 1.5},
+        {"t": 4.6, "yaw": -18, "zoom": 1.5, "lookY": 1.5},
+        {"t": 5.0, "yaw": 10, "zoom": 1, "lookY": 1.25},
+        {"t": 6.4, "yaw": 10, "zoom": 1, "lookY": 1.25},
+        {"t": 7.0, "yaw": 0, "zoom": 1.6, "lookY": 1.6}
+      ]
+    },
+    {
+      "id": "aria",
+      "label": "Aria: calm",
+      "outfit": "aria-math-6445950",
+      "steps": [
+        {"type": "blend", "layers": [{"name": "look-around", "weight": 1, "timeScale": 1.2, "at": 3.0}], "duration": 1.8},
+        {"type": "blend", "layers": [{"name": "thinking", "weight": 1, "at": 0.8}], "duration": 1.8},
+        {"type": "blend", "layers": [{"name": "acknowledging", "weight": 1, "at": 0.4}], "duration": 1.2},
+        {"type": "blend", "layers": [{"name": "happy-idle", "weight": 1, "at": 1.5}], "duration": 1.4},
+        {"type": "blend", "layers": [{"name": "waving", "weight": 1, "timeScale": 0.8}], "duration": 1.0}
+      ],
+      "camera": [
+        {"t": 0, "yaw": -38, "zoom": 1.3, "lookY": 1.4},
+        {"t": 5.4, "yaw": 32, "zoom": 1.35, "lookY": 1.4},
+        {"t": 7.0, "yaw": 18, "zoom": 1.75, "lookY": 1.62}
+      ]
+    },
+    {
+      "id": "just-her",
+      "label": "Just Her: easy confidence",
+      "outfit": "jst-a-girl",
+      "steps": [
+        {"type": "blend", "layers": [{"name": "stroll", "weight": 1}], "duration": 1.3},
+        {"type": "blend", "layers": [{"name": "shrugging", "weight": 1}], "duration": 2.0},
+        {"type": "blend", "layers": [{"name": "hard-head-nod", "weight": 1, "at": 0.3}], "duration": 1.2},
+        {"type": "blend", "layers": [{"name": "pointing", "weight": 1, "timeScale": 1.3, "at": 0.4}], "duration": 1.3},
+        {"type": "blend", "layers": [{"name": "pointing", "weight": 1, "timeScale": 0}], "duration": 0.9}
+      ],
+      "camera": [
+        {"t": 0, "yaw": 72, "zoom": 1.2, "lookY": 1.3},
+        {"t": 1.6, "yaw": 10, "zoom": 1.15, "lookY": 1.3},
+        {"t": 4.4, "yaw": -12, "zoom": 1.3, "lookY": 1.4},
+        {"t": 5.8, "yaw": -20, "zoom": 1.75, "lookY": 1.6}
+      ]
+    },
+    {
+      "id": "encore",
+      "label": "Encore: pop star",
+      "outfit": "katy-perry-who",
+      "steps": [
+        {"type": "blend", "layers": [{"name": "waving", "weight": 1}], "duration": 1.0},
+        {"type": "blend", "layers": [{"name": "groove", "weight": 1, "timeScale": 1.4}], "duration": 1.4},
+        {"type": "blend", "layers": [{"name": "backflip", "weight": 1}], "duration": 2.17},
+        {"type": "blend", "layers": [{"name": "excited", "weight": 1, "timeScale": 1.5, "at": 1.0}], "duration": 1.2},
+        {"type": "blend", "layers": [{"name": "quick-informal-bow", "weight": 1, "timeScale": 1.3, "at": 0.6}], "duration": 1.4}
+      ],
+      "camera": [
+        {"t": 0, "yaw": -32, "zoom": 0.95, "lookY": 1.25},
+        {"t": 1.0, "yaw": -32, "zoom": 1.1, "lookY": 1.3},
+        {"t": 2.4, "yaw": 24, "zoom": 0.95, "lookY": 1.25},
+        {"t": 4.5, "yaw": 12, "zoom": 0.95, "lookY": 1.25},
+        {"t": 5.0, "yaw": -8, "zoom": 1.6, "lookY": 1.55},
+        {"t": 5.6, "yaw": -8, "zoom": 1.6, "lookY": 1.55},
+        {"t": 6.1, "yaw": 0, "zoom": 1.1, "lookY": 1.25}
+      ]
+    },
+    {
+      "id": "abby",
+      "label": "Abby: sporty",
+      "outfit": "my-oc--abby",
+      "steps": [
+        {"type": "blend", "layers": [{"name": "jog", "weight": 1, "timeScale": 1.3}], "duration": 1.4},
+        {"type": "blend", "layers": [{"name": "roll", "weight": 1}], "duration": 1.47},
+        {"type": "blend", "layers": [{"name": "jab", "weight": 1}], "duration": 0.87},
+        {"type": "blend", "layers": [{"name": "punch", "weight": 1}], "duration": 1.0},
+        {"type": "blend", "layers": [{"name": "jump", "weight": 1}], "duration": 1.7},
+        {"type": "blend", "layers": [{"name": "hard-head-nod", "weight": 1, "timeScale": 1.4, "at": 0.3}], "duration": 0.7}
+      ],
+      "camera": [
+        {"t": 0, "yaw": 58, "zoom": 1.1, "lookY": 1.25},
+        {"t": 1.4, "yaw": 40, "zoom": 0.95, "lookY": 1.0},
+        {"t": 2.6, "yaw": 20, "zoom": 0.95, "lookY": 1.0},
+        {"t": 3.1, "yaw": -22, "zoom": 1.5, "lookY": 1.5},
+        {"t": 4.7, "yaw": -22, "zoom": 1.5, "lookY": 1.5},
+        {"t": 5.0, "yaw": 10, "zoom": 1, "lookY": 1.25},
+        {"t": 6.4, "yaw": 10, "zoom": 1, "lookY": 1.25},
+        {"t": 7.1, "yaw": 18, "zoom": 1.6, "lookY": 1.6}
+      ]
+    },
+    {
+      "id": "summertime",
+      "label": "Summertime: sunny",
+      "outfit": "summer-time-swimsuit-bikini",
+      "steps": [
+        {"type": "blend", "layers": [{"name": "yawn", "weight": 1, "timeScale": 1.3, "at": 3.4}], "duration": 2.0},
+        {"type": "blend", "layers": [{"name": "happy", "weight": 1, "timeScale": 1.2, "at": 1.5}], "duration": 1.4},
+        {"type": "blend", "layers": [{"name": "laughing", "weight": 1, "timeScale": 1.3, "at": 0.5}], "duration": 1.6},
+        {"type": "blend", "layers": [{"name": "groove", "weight": 1}], "duration": 1.0},
+        {"type": "blend", "layers": [{"name": "waving", "weight": 1}], "duration": 1.0}
+      ],
+      "camera": [
+        {"t": 0, "yaw": -25, "zoom": 1.7, "lookY": 1.6},
+        {"t": 2.0, "yaw": -20, "zoom": 1.55, "lookY": 1.55},
+        {"t": 3.4, "yaw": 15, "zoom": 1.1, "lookY": 1.3},
+        {"t": 6.0, "yaw": 25, "zoom": 1.15, "lookY": 1.3},
+        {"t": 6.9, "yaw": 10, "zoom": 1.6, "lookY": 1.6}
+      ]
+    },
+    {
+      "id": "bunny-hop",
+      "label": "Bunny Hop: sleepy, then hopping",
+      "outfit": "uao-bunny-pajamas-3",
+      "steps": [
+        {"type": "blend", "layers": [{"name": "yawn", "weight": 1, "timeScale": 1.4, "at": 3.2}], "duration": 2.0},
+        {"type": "blend", "layers": [{"name": "arm-stretching", "weight": 1, "timeScale": 1.6, "at": 1.2}], "duration": 1.4},
+        {"type": "blend", "layers": [{"name": "jump", "weight": 1}], "duration": 1.7},
+        {"type": "blend", "layers": [{"name": "jump", "weight": 1, "timeScale": 1.2}], "duration": 1.4},
+        {"type": "blend", "layers": [{"name": "waving", "weight": 1}], "duration": 0.7}
+      ],
+      "camera": [
+        {"t": 0, "yaw": 18, "zoom": 1.75, "lookY": 1.7},
+        {"t": 1.4, "yaw": 18, "zoom": 1.75, "lookY": 1.7},
+        {"t": 3.3, "yaw": -10, "zoom": 1, "lookY": 1.25},
+        {"t": 5.0, "yaw": 14, "zoom": 1, "lookY": 1.25},
+        {"t": 6.5, "yaw": 14, "zoom": 1, "lookY": 1.25},
+        {"t": 7.1, "yaw": 0, "zoom": 1.6, "lookY": 1.6}
+      ]
+    },
+    {
+      "id": "deadlock",
+      "label": "Deadlock: tactical",
+      "outfit": "violet-deadlock",
+      "steps": [
+        {"type": "blend", "layers": [{"name": "sneak", "weight": 1}], "duration": 1.3},
+        {"type": "blend", "layers": [{"name": "roll", "weight": 1}], "duration": 1.47},
+        {"type": "blend", "layers": [{"name": "cast-spell", "weight": 1, "timeScale": 0.5}], "duration": 1.0},
+        {"type": "blend", "layers": [{"name": "cast-spell", "weight": 1, "timeScale": 0}], "duration": 0.5},
+        {"type": "blend", "layers": [{"name": "jab", "weight": 1}], "duration": 0.87},
+        {"type": "blend", "layers": [{"name": "punch", "weight": 1}], "duration": 1.0},
+        {"type": "blend", "layers": [{"name": "hard-head-nod", "weight": 1, "timeScale": 1.4, "at": 0.3}], "duration": 1.0}
+      ],
+      "camera": [
+        {"t": 0, "yaw": 38, "zoom": 1.1, "lookY": 0.9, "height": 0.1},
+        {"t": 1.3, "yaw": 30, "zoom": 0.95, "lookY": 1.0, "height": 0.2},
+        {"t": 2.6, "yaw": 10, "zoom": 0.95, "lookY": 1.0, "height": 0.2},
+        {"t": 3.1, "yaw": -30, "zoom": 1.6, "lookY": 1.5, "height": 0.1},
+        {"t": 4.2, "yaw": -30, "zoom": 1.6, "lookY": 1.5},
+        {"t": 4.5, "yaw": 20, "zoom": 1.3, "lookY": 1.4},
+        {"t": 6.1, "yaw": 20, "zoom": 1.3, "lookY": 1.4},
+        {"t": 6.9, "yaw": 8, "zoom": 1.75, "lookY": 1.7}
+      ]
+    },
+    {
+      "id": "clover-beach",
+      "label": "Clover Beach: all energy",
+      "outfit": "yotsuba-nakano-beach",
+      "steps": [
+        {"type": "blend", "layers": [{"name": "jump", "weight": 1}], "duration": 1.7},
+        {"type": "blend", "layers": [{"name": "excited", "weight": 1, "timeScale": 1.4, "at": 0.3}], "duration": 1.6},
+        {"type": "blend", "layers": [{"name": "clapping", "weight": 1}], "duration": 1.0},
+        {"type": "blend", "layers": [{"name": "pointing", "weight": 1, "timeScale": 1.3, "at": 0.4}], "duration": 1.2},
+        {"type": "blend", "layers": [{"name": "happy", "weight": 1, "timeScale": 1.3, "at": 2.5}], "duration": 1.2},
+        {"type": "blend", "layers": [{"name": "happy", "weight": 1, "timeScale": 0}], "duration": 0.4}
+      ],
+      "camera": [
+        {"t": 0, "yaw": 10, "zoom": 1, "lookY": 1.25},
+        {"t": 1.7, "yaw": 10, "zoom": 1.1, "lookY": 1.3},
+        {"t": 3.3, "yaw": 370, "zoom": 1.15, "lookY": 1.3},
+        {"t": 4.3, "yaw": 350, "zoom": 1.2, "lookY": 1.35},
+        {"t": 5.2, "yaw": 378, "zoom": 1.7, "lookY": 1.6},
+        {"t": 7.1, "yaw": 365, "zoom": 1.6, "lookY": 1.6}
+      ]
+    },
+    {
       "id": "rise-and-shine",
       "label": "Rise and shine",
       "steps": [
-        { "type": "blend", "layers": [{ "name": "arm-stretching", "weight": 1, "timeScale": 2 }], "duration": 1.6 },
-        { "type": "animation", "name": "groove", "duration": 1.5 },
-        { "type": "animation", "name": "backflip", "duration": 2.15 },
-        { "type": "blend", "layers": [{ "name": "standing-thumbs-up", "weight": 1, "timeScale": 2 }], "duration": 1.6 }
+        {"type": "blend", "layers": [{"name": "arm-stretching", "weight": 1, "timeScale": 2}], "duration": 1.6},
+        {"type": "animation", "name": "groove", "duration": 1.5},
+        {"type": "animation", "name": "backflip", "duration": 2.15},
+        {"type": "blend", "layers": [{"name": "standing-thumbs-up", "weight": 1, "timeScale": 2}], "duration": 1.6}
       ]
     },
     {
       "id": "sass",
       "label": "Sass",
       "steps": [
-        { "type": "animation", "name": "shrugging", "duration": 2 },
-        { "type": "blend", "layers": [{ "name": "hard-head-nod", "weight": 1, "timeScale": 1.4 }], "duration": 1.5 },
-        { "type": "animation", "name": "groove", "duration": 1.5 },
-        { "type": "blend", "layers": [{ "name": "blow-akiss", "weight": 1, "timeScale": 2 }], "duration": 2 }
+        {"type": "animation", "name": "shrugging", "duration": 2},
+        {"type": "blend", "layers": [{"name": "hard-head-nod", "weight": 1, "timeScale": 1.4}], "duration": 1.5},
+        {"type": "animation", "name": "groove", "duration": 1.5},
+        {"type": "blend", "layers": [{"name": "blow-akiss", "weight": 1, "timeScale": 2}], "duration": 2}
       ]
     },
     {
       "id": "show-off",
       "label": "Show-off",
       "steps": [
-        { "type": "animation", "name": "waving", "duration": 1.55 },
-        { "type": "animation", "name": "jump", "duration": 1.65 },
-        { "type": "blend", "layers": [{ "name": "groove", "weight": 0.7 }, { "name": "clapping", "weight": 0.3 }], "duration": 1.5 },
-        { "type": "blend", "layers": [{ "name": "pointing", "weight": 1, "timeScale": 2 }], "duration": 1.85 }
+        {"type": "animation", "name": "waving", "duration": 1.55},
+        {"type": "animation", "name": "jump", "duration": 1.65},
+        {"type": "blend", "layers": [{"name": "groove", "weight": 0.7}, {"name": "clapping", "weight": 0.3}], "duration": 1.5},
+        {"type": "blend", "layers": [{"name": "pointing", "weight": 1, "timeScale": 2}], "duration": 1.85}
       ]
     },
     {
       "id": "boss",
       "label": "Boss",
       "steps": [
-        { "type": "animation", "name": "jab", "duration": 0.87 },
-        { "type": "animation", "name": "punch", "duration": 1 },
-        { "type": "animation", "name": "groove", "duration": 1.5 },
-        { "type": "animation", "name": "backflip", "duration": 2.15 },
-        { "type": "blend", "layers": [{ "name": "excited", "weight": 1, "timeScale": 2 }], "duration": 1.4 }
+        {"type": "animation", "name": "jab", "duration": 0.87},
+        {"type": "animation", "name": "punch", "duration": 1},
+        {"type": "animation", "name": "groove", "duration": 1.5},
+        {"type": "animation", "name": "backflip", "duration": 2.15},
+        {"type": "blend", "layers": [{"name": "excited", "weight": 1, "timeScale": 2}], "duration": 1.4}
       ]
     }
   ]

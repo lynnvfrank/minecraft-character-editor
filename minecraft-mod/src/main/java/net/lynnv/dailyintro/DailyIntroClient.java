@@ -8,7 +8,9 @@ import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ThreadLocalRandom;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
@@ -55,8 +57,13 @@ public final class DailyIntroClient implements ClientModInitializer {
 		return clips;
 	}
 
+	/** A clip by its outfit name ("Aphrodite", any case) or by its folder name. */
 	public static Clip clipNamed(String name) {
-		return clips.stream().filter(clip -> clip.name().equals(name)).findFirst().orElse(null);
+		String wanted = name.trim();
+		return clips.stream()
+				.filter(clip -> clip.label().equalsIgnoreCase(wanted) || clip.name().equals(wanted))
+				.findFirst()
+				.orElse(null);
 	}
 
 	@Override
@@ -89,9 +96,24 @@ public final class DailyIntroClient implements ClientModInitializer {
 							context.getSource().sendFeedback(Component.literal("Daily Intro: " + reload().size() + " clip(s)."));
 							return 1;
 						}))
-						.then(ClientCommands.literal("play").then(ClientCommands.argument("clip", StringArgumentType.greedyString())
+						.then(ClientCommands.literal("play")
+								.executes(context -> {
+									if (clips.isEmpty()) {
+										context.getSource().sendFeedback(Component.literal("Daily Intro: no clips are recorded yet."));
+										return 0;
+									}
+									Clip clip = clips.get(ThreadLocalRandom.current().nextInt(clips.size()));
+									context.getSource().sendFeedback(Component.literal("Daily Intro: " + clip.label()));
+									IntroPlayer.play(clip);
+									return 1;
+								})
+								.then(ClientCommands.argument("clip", StringArgumentType.greedyString())
 								.suggests((context, builder) -> {
-									clips.forEach(clip -> builder.suggest(clip.name()));
+									String typed = builder.getRemaining().toLowerCase(Locale.ROOT);
+									clips.stream()
+											.map(Clip::label)
+											.filter(label -> label.toLowerCase(Locale.ROOT).startsWith(typed))
+											.forEach(builder::suggest);
 									return builder.buildFuture();
 								})
 								.executes(context -> {

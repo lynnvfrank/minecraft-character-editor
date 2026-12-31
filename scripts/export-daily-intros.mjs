@@ -4,7 +4,7 @@
  * Records a short dance intro for every outfit in a Daily Dress wardrobe.
  *
  * For each skin PNG it opens the dance studio in a headless browser, plays one of the intro
- * routines (scripts/daily-intro-routines.json, handed out in turn) and writes a clip folder the
+ * routines in scripts/daily-intro-routines.json and writes a clip folder the
  * "Daily Intro" Minecraft mod can play:
  *
  *   <out>/<skin name>/sheet.png   transparent sprite sheet, frames left to right, top to bottom
@@ -14,6 +14,10 @@
  * `label` is the outfit name shown under the dance. Names come from `names.json` beside the clips
  * folder (`{ "<skin name>": "<outfit name>" }`); a skin not listed there keeps the label already
  * in its clip.json, or gets one made from its file name.
+ *
+ * A routine with an `outfit` (the skin's file name without .png) is choreographed for that outfit.
+ * Skins with no routine of their own share the routines that have no `outfit`, handed out in turn.
+ * A clip is recorded again when its skin or its routine has changed.
  *
  * Usage: node scripts/export-daily-intros.mjs [--wardrobe <dir>] [--out <dir>] [--only <text>]
  *        [--routine <id>] [--durations] [--force]
@@ -107,10 +111,14 @@ async function main() {
     const names = fs.existsSync(namesPath) ? JSON.parse(fs.readFileSync(namesPath, 'utf8')) : {};
     const skins = readWardrobe(args.wardrobe).filter((s) => !args.only || s.name.includes(args.only));
     if (skins.length === 0) throw new Error(`No skins found in ${args.wardrobe}`);
+    const shared = routines.filter((r) => !r.outfit);
     let made = 0;
     for (const [index, skin] of skins.entries()) {
-      const routine = args.routine ? routines.find((r) => r.id === args.routine) : routines[index % routines.length];
-      if (!routine) throw new Error(`No routine "${args.routine}"`);
+      const routine = args.routine
+        ? routines.find((r) => r.id === args.routine)
+        : routines.find((r) => r.outfit === skin.name) ?? shared[index % shared.length];
+      if (!routine) throw new Error(args.routine ? `No routine "${args.routine}"` : 'No routine without an outfit to fall back on');
+      const routineKey = JSON.stringify([routine.steps, routine.camera ?? []]);
       const clipDir = path.join(args.out, skin.name);
       const skinBytes = fs.readFileSync(path.join(args.wardrobe, skin.file));
       const clipJson = path.join(clipDir, 'clip.json');
@@ -118,7 +126,7 @@ async function main() {
       const label = names[skin.name] || previous?.label || outfitLabel(skin.name);
       if (!args.force && previous && fs.existsSync(path.join(clipDir, 'skin.png'))
         && fs.readFileSync(path.join(clipDir, 'skin.png')).equals(skinBytes)
-        && previous.routine === routine.id) {
+        && previous.routineKey === routineKey) {
         if (previous.label !== label) fs.writeFileSync(clipJson, JSON.stringify({ ...previous, label }, null, 2));
         console.log(`[intro] ${skin.name}: up to date ("${label}")`);
         continue;
@@ -126,13 +134,13 @@ async function main() {
       const started = Date.now();
       const result = await page.evaluate(
         (options) => window.__introExport.render(options),
-        { skinUrl: `data:image/png;base64,${skinBytes.toString('base64')}`, armModel: skin.armModel, steps: routine.steps, ...(args.lighting ? { lighting: args.lighting } : {}) }
+        { skinUrl: `data:image/png;base64,${skinBytes.toString('base64')}`, armModel: skin.armModel, steps: routine.steps, camera: routine.camera ?? [], ...(args.lighting ? { lighting: args.lighting } : {}) }
       );
       fs.mkdirSync(clipDir, { recursive: true });
       const { sheet, ...meta } = result;
       fs.writeFileSync(path.join(clipDir, 'sheet.png'), Buffer.from(sheet.split(',')[1], 'base64'));
       fs.writeFileSync(path.join(clipDir, 'skin.png'), skinBytes);
-      fs.writeFileSync(clipJson, JSON.stringify({ ...meta, routine: routine.id, armModel: skin.armModel, label }, null, 2));
+      fs.writeFileSync(clipJson, JSON.stringify({ ...meta, routine: routine.id, armModel: skin.armModel, label, routineKey }, null, 2));
       made++;
       console.log(`[intro] ${skin.name} ("${label}"): ${routine.label}, ${meta.frameCount} frames, ${((Date.now() - started) / 1000).toFixed(1)}s`);
     }
