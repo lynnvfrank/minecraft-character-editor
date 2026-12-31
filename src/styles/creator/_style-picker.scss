@@ -1,0 +1,103 @@
+/* Me tab: styles from other skins (src/creator/stylePicker.ts), above the shared color picker. */
+.creator-mix-panel {
+  display: none;
+  flex-direction: column;
+  gap: 0.4rem;
+  flex: 0 1 auto;
+  min-height: 7rem;
+  font-size: 0.85rem;
+  color: var(--text);
+}
+@each $part in hair, eyes, skin {
+  body[data-route="creator"][data-edit-mode="style"][data-style-focus="#{$part}"] .creator-mix-panel {
+    display: flex;
+  }
+}
+/* The column reaches the top of the view so the styles can scroll in what the picker leaves free. */
+body[data-route="creator"][data-edit-mode="style"] {
+  .creator-lower-right-panels {
+    top: 0.75rem;
+    justify-content: flex-end;
+    pointer-events: none;
+  }
+  .creator-right-panels-group {
+    min-height: 0;
+    max-height: 100%;
+    box-sizing: border-box;
+    pointer-events: auto;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .creator-right-panels-group > :not(.creator-mix-panel) {
+    flex-shrink: 0;
+  }
+}
+.creator-mix-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  align-content: start;
+  gap: 0.35rem;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 2px;
+}
+.creator-mix-tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 8 / 13;
+  padding: 3px;
+  border: 1px solid rgba(var(--fg-rgb), 0.15);
+  border-radius: 6px;
+  background: rgba(var(--fg-rgb), 0.05);
+  color: inherit;
+  font: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+.creator-mix-grid[data-part="eyes"] .creator-mix-tile {
+  aspect-ratio: 1;
+}
+.creator-mix-tile[hidden] {
+  display: none;
+}
+.creator-mix-tile canvas {
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+.creator-mix-tile:hover {
+  border-color: rgba(var(--fg-rgb), 0.5);
+}
+.creator-mix-tile:focus-visible {
+  outline: 2px solid rgba(96, 165, 250, 0.9);
+  outline-offset: 1px;
+}
+.creator-mix-tile.active {
+  border-color: rgba(96, 165, 250, 0.9);
+  background: rgba(59, 130, 246, 0.18);
+  box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.9);
+}
+
+/* What is picked now, at the top of a card in the left column. */
+.creator-mix-thumb {
+  flex: 0 0 auto;
+  height: 32px;
+  image-rendering: pixelated;
+  border-radius: 3px;
+}
+.creator-mix-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.creator-mix-thumb[hidden],
+.creator-mix-reset[hidden] {
+  display: none;
+}
+.creator-mix-reset {
+  flex: 0 0 auto;
+}

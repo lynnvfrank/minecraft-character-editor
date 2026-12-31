@@ -28,11 +28,28 @@ export function getResolvedArmModel(): ArmModel | null {
   return registered?.getResolved() ?? null;
 }
 
+/** The arm width the user asked for; null on Auto, where the skin decides. */
+export function getChosenArmModel(): ArmModel | null {
+  const setting = registered?.getSetting() ?? 'auto';
+  return setting === 'auto' ? null : setting;
+}
+
+/** Notified when the user picks another arm width (not when Auto detects one). */
+export function onArmSettingChanged(fn: () => void): () => void {
+  let last = registered?.getSetting();
+  return registered?.subscribe(() => {
+    const now = registered?.getSetting();
+    if (now === last) return;
+    last = now;
+    fn();
+  }) ?? (() => {});
+}
+
 const LABELS: Record<ArmModelSetting, string> = { auto: 'Auto', slim: 'Slim', classic: 'Classic' };
 const TITLES: Record<ArmModelSetting, string> = {
   auto: 'Pick arm width from the skin',
-  slim: 'Slim arms (3px, "Alex")',
-  classic: 'Classic arms (4px, "Steve")',
+  slim: 'Slim arms (3px, "Alex"); wider sleeves are redrawn to fit',
+  classic: 'Classic arms (4px, "Steve"); slimmer sleeves are redrawn to fit',
 };
 
 export function buildArmModelPanel(scope: DisposableScope): void {
