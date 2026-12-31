@@ -17,8 +17,9 @@ const SIDES: readonly [number, number, number][] = [
   [EDGE_LEFT, -1, 0],
 ];
 
+/** The label of a skin pixel; -1 off the skin, which is no label, not even that of unmarked pixels (0). */
 function labelAt(map: SkinTagMap, x: number, y: number): number {
-  if (x < 0 || y < 0 || x >= TAG_SIZE || y >= TAG_SIZE) return 0;
+  if (x < 0 || y < 0 || x >= TAG_SIZE || y >= TAG_SIZE) return -1;
   return map.labels[y * TAG_SIZE + x]!;
 }
 

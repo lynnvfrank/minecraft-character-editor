@@ -85,6 +85,17 @@ describe('traceOutlines', () => {
     assert.equal(outlines[0]!.length, 6);
   });
 
+  test('unmarked pixels stop at the edge of the skin', () => {
+    const middle = traceOutlines(paint([[5, 5]]), 'empty');
+    assert.equal(middle.length, 2, 'around the skin, and around the marked pixel');
+    const edges: [number, number][] = [[0, 20], [63, 20], [20, 0], [20, 63], [0, 0], [63, 63]];
+    for (const cell of edges) {
+      const outlines = traceOutlines(paint([cell]), 'empty');
+      assert.equal(outlines.length, 1, `marked pixel at ${cell}`);
+      assert.ok(outlines[0]!.every(([x, y]) => x >= 0 && y >= 0 && x <= 64 && y <= 64));
+    }
+  });
+
   test('other parts are not traced', () => {
     assert.equal(traceOutlines(paint([[1, 1]]), 'hair').length, 0);
   });
