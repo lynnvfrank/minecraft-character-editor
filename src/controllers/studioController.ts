@@ -27,6 +27,10 @@ import {
   type StudioMix,
 } from '../animation/studioMix';
 import { routineWeightsAt, stepAtTime, totalDuration, type RoutineStep } from '../animation/studioRoutine';
+import { applyClipWeights, seekStepClips } from '../animation/clipWeights';
+import { INTRO_FOV, shotAt, shotFromView, shotPose, type Shot } from '../animation/introCamera';
+import { stageToWorld, type StageOffset } from '../domain/groupDance';
+import type { IntroCameraKey } from '../domain/dailyIntro';
 import type { BlendStep } from '../domain/sequences';
 import type { CharacterState } from './characterTypes';
 
@@ -52,6 +56,13 @@ export type StudioSnapshot = {
   routinePending: boolean;
 };
 
+export type RoutinePlayOptions = {
+  /** Start this many seconds in. */
+  from?: number;
+  /** Camera moves to play along, around a point on stage; the user's view comes back afterwards. */
+  camera?: { keys: readonly IntroCameraKey[]; center: StageOffset } | null;
+};
+
 const EXIT_FADE_SEC = 0.3;
 
 export function createStudioController(deps: StudioControllerDeps) {
@@ -69,7 +80,56 @@ export function createStudioController(deps: StudioControllerDeps) {
    * over the mixer; the mix itself is left alone and takes over again when the preview ends.
    * Any edit to the mix ends the preview.
    */
-  let routine: { steps: readonly RoutineStep[]; time: number; total: number; startAt: number | null } | null = null;
+  let routine: {
+    steps: readonly RoutineStep[];
+    time: number;
+    total: number;
+    startAt: number | null;
+    /** Step whose clips were last sent to their starting points. */
+    seekedStep: number | null;
+    camera: RoutinePlayOptions['camera'];
+  } | null = null;
+  /** The user's own view while camera moves play. */
+  let viewBefore: { position: THREE.Vector3; target: THREE.Vector3; fov: number } | null = null;
+
+  function setLens(camera: THREE.PerspectiveCamera, fov: number): void {
+    if (camera.fov === fov) return;
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+  }
+
+  function endRoutine(): void {
+    routine = null;
+    const ctx = viewBefore && deps.getSceneContext();
+    if (ctx && viewBefore) {
+      ctx.camera.position.copy(viewBefore.position);
+      ctx.controls.target.copy(viewBefore.target);
+      setLens(ctx.camera, viewBefore.fov);
+      ctx.camera.lookAt(ctx.controls.target);
+    }
+    viewBefore = null;
+  }
+
+  /** Where the camera moves circle around, in the world. */
+  function stageCenter(offset: StageOffset): THREE.Vector3 | null {
+    const char = deps.getCharacter();
+    if (!char) return null;
+    const d = stageToWorld(offset, deps.getFacing());
+    return char.container.position.clone().add(new THREE.Vector3(d.x, 0, d.z));
+  }
+
+  function playCamera(): void {
+    if (!routine?.camera || routine.time < 0) return;
+    const ctx = deps.getSceneContext();
+    const center = stageCenter(routine.camera.center);
+    if (!ctx || !center) return;
+    viewBefore ??= { position: ctx.camera.position.clone(), target: ctx.controls.target.clone(), fov: ctx.camera.fov };
+    const pose = shotPose(shotAt(routine.camera.keys, routine.time), center, deps.getFacing());
+    setLens(ctx.camera, INTRO_FOV);
+    ctx.camera.position.copy(pose.position);
+    ctx.controls.target.copy(pose.target);
+    ctx.camera.lookAt(ctx.controls.target);
+  }
 
   /** What a pause with nothing before it shows: the idle clip. */
   function restWeights(): Map<string, { weight: number; timeScale: number }> {
@@ -83,22 +143,11 @@ export function createStudioController(deps: StudioControllerDeps) {
     const char = deps.getCharacter();
     if (char && active) {
       appliedTo = char.actions;
-      for (const [key, action] of Object.entries(char.actions)) {
-        const r = applied.get(key);
-        if (r) {
-          if (!action.isRunning()) {
-            action.reset();
-            action.setLoop(THREE.LoopRepeat, Infinity);
-            action.clampWhenFinished = false;
-            action.play();
-          }
-          action.enabled = true;
-          action.paused = false;
-          action.setEffectiveTimeScale(r.timeScale);
-          action.setEffectiveWeight(r.weight); // cancels any fade still in progress
-        } else if (action.isRunning()) {
-          action.stop();
-        }
+      applyClipWeights(char.actions, applied);
+      const step = routine ? (stepAtTime(routine.steps, routine.time)?.index ?? null) : null;
+      if (routine && step !== null && step !== routine.seekedStep) {
+        routine.seekedStep = step;
+        seekStepClips(char.actions, routine.steps[step]);
       }
       // So leaving the studio (fadeToAction → idle) crossfades from what's on screen.
       const top = dominantClip(applied);
@@ -151,7 +200,7 @@ export function createStudioController(deps: StudioControllerDeps) {
       active = false;
       appliedTo = null;
       sweeping = false;
-      routine = null;
+      endRoutine();
       const char = deps.getCharacter();
       if (char) {
         for (const action of Object.values(char.actions)) {
@@ -179,8 +228,9 @@ export function createStudioController(deps: StudioControllerDeps) {
         // Started on a beat: follow the clock, not frame deltas, so it stays with the music.
         routine.time =
           routine.startAt != null ? (performance.now() - routine.startAt) / 1000 : routine.time + Math.min(delta, 0.1);
-        if (routine.time >= routine.total) routine = null; // finished: back to the live mix
+        if (routine.time >= routine.total) endRoutine(); // finished: back to the live mix
         apply();
+        playCamera();
         return;
       }
       if (!sweeping) return;
@@ -208,7 +258,7 @@ export function createStudioController(deps: StudioControllerDeps) {
         timeScale: clamp(patch.timeScale ?? prev.timeScale, MIN_TIME_SCALE, MAX_TIME_SCALE),
       };
       mix = { ...mix, layers: { ...mix.layers, [key]: next } };
-      routine = null;
+      endRoutine();
       apply();
     },
     setCrossfade(patch: Partial<StudioCrossfade>): void {
@@ -217,12 +267,12 @@ export function createStudioController(deps: StudioControllerDeps) {
       mix = { ...mix, crossfade: cf };
       // Dragging the slider takes over from the auto-sweep.
       if (patch.t != null) sweeping = false;
-      routine = null;
+      endRoutine();
       apply();
     },
     setNormalize(on: boolean): void {
       mix = { ...mix, normalize: on };
-      routine = null;
+      endRoutine();
       apply();
     },
     setSweeping(on: boolean, periodSec?: number): void {
@@ -234,14 +284,14 @@ export function createStudioController(deps: StudioControllerDeps) {
     reset(): void {
       mix = { ...createEmptyMix(), normalize: mix.normalize };
       sweeping = false;
-      routine = null;
+      endRoutine();
       apply();
     },
     /** Replace the whole mix (e.g. load a routine step back into the sliders). */
     setMix(next: StudioMix): void {
       mix = next;
       sweeping = false;
-      routine = null;
+      endRoutine();
       apply();
     },
     /**
@@ -249,19 +299,50 @@ export function createStudioController(deps: StudioControllerDeps) {
      * `startAtMs` (a `performance.now()` time, e.g. the beat's next bar line) delays the start; the
      * live mix keeps playing until then.
      */
-    playRoutine(steps: readonly RoutineStep[], startAtMs?: number | null): boolean {
+    playRoutine(steps: readonly RoutineStep[], startAtMs?: number | null, options: RoutinePlayOptions = {}): boolean {
       const total = totalDuration(steps);
       if (!active || total <= 0) return false;
       const startAt = startAtMs != null && Number.isFinite(startAtMs) ? startAtMs : null;
-      routine = { steps, time: startAt != null ? (performance.now() - startAt) / 1000 : 0, total, startAt };
+      endRoutine();
+      const from = startAt != null ? 0 : clamp(options.from ?? 0, 0, total);
+      routine = {
+        steps,
+        time: startAt != null ? (performance.now() - startAt) / 1000 : from,
+        total,
+        startAt,
+        seekedStep: null,
+        camera: options.camera,
+      };
       apply();
+      playCamera();
       return true;
     },
     /** End the preview and hand the character back to the live mix. */
     stopRoutine(): void {
       if (!routine) return;
-      routine = null;
+      endRoutine();
       apply();
+    },
+    /** Look at the stage through one shot of a routine's camera moves. */
+    lookThrough(keys: readonly IntroCameraKey[], t: number, offset: StageOffset): void {
+      const ctx = deps.getSceneContext();
+      const center = stageCenter(offset);
+      if (!active || !ctx || !center) return;
+      if (routine) {
+        endRoutine();
+        apply();
+      }
+      const pose = shotPose(shotAt(keys, t), center, deps.getFacing(), ctx.camera.fov);
+      ctx.camera.position.copy(pose.position);
+      ctx.controls.target.copy(pose.target);
+      ctx.camera.lookAt(ctx.controls.target);
+    },
+    /** The current view as a shot, or null before there is a stage. */
+    viewAsShot(offset: StageOffset): Shot | null {
+      const ctx = deps.getSceneContext();
+      const center = stageCenter(offset);
+      if (!ctx || !center) return null;
+      return shotFromView(ctx.camera.position, ctx.controls.target, center, deps.getFacing(), ctx.camera.fov);
     },
     /** The current mix as one blend step (null when nothing plays). */
     toBlendStep(durationSec: number): BlendStep | null {

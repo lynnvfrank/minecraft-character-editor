@@ -1,11 +1,13 @@
 const { handleApi, getLogRelayConfig, buildLogUrlParams } = require('./api.js');
 const { createSkinTagsHandler } = require('./skinTagsApi.js');
+const { createDailyIntrosHandler } = require('./dailyIntrosApi.js');
 
 module.exports = function apiPlugin() {
   return {
     name: 'api',
     configureServer(server) {
       server.middlewares.use(createSkinTagsHandler(server.config.publicDir));
+      server.middlewares.use(createDailyIntrosHandler(server.config.root));
       server.middlewares.use((req, res, next) => {
         handleApi(req, res, next);
       });

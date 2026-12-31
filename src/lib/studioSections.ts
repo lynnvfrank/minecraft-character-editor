@@ -3,14 +3,15 @@
  * validation of the saved open/closed choices. state/studioSections.ts persists the choices and
  * ui/collapsibleSection.ts draws the headers.
  *
- * The order follows the creative flow: pick and mix clips, blend two of them, string mixes into a
- * routine, keep it, then dress the stage (dancers, backdrop, camera moves) and shoot it.
+ * The order follows the creative flow: open an intro to work from, change its steps in the
+ * routine, pick and mix clips, blend two of them, keep the result, then dress the stage (dancers, backdrop, camera moves) and shoot it.
  */
 export const STUDIO_SECTION_ORDER = [
+  'intros',
+  'routine',
   'clips',
   'crossfade',
   'beat',
-  'routine',
   'saved',
   'dancers',
   'backdrop',
@@ -23,6 +24,7 @@ export type StudioSectionsOpen = Readonly<Record<StudioSectionId, boolean>>;
 
 /** The mixer is open; the stage dressing waits behind one-line summaries. */
 export const DEFAULT_STUDIO_SECTIONS_OPEN: StudioSectionsOpen = {
+  intros: true,
   clips: true,
   crossfade: true,
   beat: false,

@@ -16,6 +16,8 @@ export const DEFAULT_SEQUENCE_LABEL = 'My combo';
 const MIN_STEP_SEC = 0.25;
 const MAX_STEP_SEC = 20;
 const MAX_TIME_SCALE = 2;
+/** Longest start offset into a clip. */
+const MAX_CLIP_START_SEC = 60;
 const MAX_CLIP_NAME_LENGTH = 64;
 const CLIP_NAME_RE = /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/i;
 const ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
@@ -76,6 +78,10 @@ function cleanStep(raw: unknown): SavedSequenceStep | null {
       if (!finite(l.timeScale)) return null;
       layer.timeScale = round3(clamp(l.timeScale, 0, MAX_TIME_SCALE));
     }
+    if (l.at !== undefined) {
+      if (!finite(l.at)) return null;
+      layer.at = round3(clamp(l.at, 0, MAX_CLIP_START_SEC));
+    }
     layers.push(layer);
   }
   const duration = cleanDuration(raw.duration);
@@ -122,7 +128,7 @@ export function withoutUnknownClips(
 function stepKey(step: SavedSequenceStep): unknown {
   if (step.type === 'animation') return ['a', step.name, step.duration ?? null];
   if (step.type === 'pause') return ['p', step.duration ?? null, step.min ?? null, step.max ?? null];
-  return ['b', step.duration ?? null, step.layers.map((l) => [l.name, round3(l.weight), round3(l.timeScale ?? 1)])];
+  return ['b', step.duration ?? null, step.layers.map((l) => [l.name, round3(l.weight), round3(l.timeScale ?? 1), ...(l.at != null ? [round3(l.at)] : [])])];
 }
 
 /** Two sequences with the same key are the same combo to the user (same name, same steps); ids don't count. */

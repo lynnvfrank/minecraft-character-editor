@@ -1,0 +1,42 @@
+// "Intros" section of the dance studio panel (src/ui/studioIntrosPanel.ts) and the step editor in
+// its Routine section. Reuses the studio panel's row, field, button and hint classes.
+
+.studio-intros-field[hidden] {
+  display: none;
+}
+
+.studio-intros-actions {
+  flex-wrap: wrap;
+
+  > .studio-btn {
+    flex: 1 1 auto;
+  }
+}
+
+.studio-step-editor {
+  margin-top: 0.4rem;
+  padding: 0.45rem;
+  border: 1px solid rgba(111, 140, 255, 0.45);
+  border-radius: 6px;
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.studio-step-move + .studio-step-move,
+.studio-step-move + .studio-row {
+  margin-top: 0.45rem;
+}
+
+.studio-step-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+
+  .studio-input--num {
+    flex: 0 0 3.6rem;
+    width: 3.6rem;
+  }
+}

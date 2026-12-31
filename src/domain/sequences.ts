@@ -4,8 +4,12 @@
  * with a THREE.Vector3), so every `SavedSequenceStep` can be passed to `playSequence`.
  */
 
-/** One clip in a blend: mixer weight (0..1) and playback speed. */
-export type BlendLayerSpec = { name: string; weight: number; timeScale?: number };
+/**
+ * One clip in a blend: mixer weight (0..1) and playback speed. `at` starts the clip that many
+ * seconds in when the step begins, so a step can open on the good part of a long clip; without it
+ * a clip that was already playing carries on (speed 0 then holds the pose it had reached).
+ */
+export type BlendLayerSpec = { name: string; weight: number; timeScale?: number; at?: number };
 
 /** Several clips playing at once with fixed weights, held for `duration` seconds. */
 export type BlendStep = { type: 'blend'; layers: BlendLayerSpec[]; duration?: number };

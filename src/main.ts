@@ -137,6 +137,11 @@ import { createPhotoModeBar } from './ui/photoModeBar';
 import { partOfDay } from './lib/dayNight';
 import { captureStagePhoto } from './viewer/stagePhoto';
 import { installIntroExport } from './debug/introExport';
+import { createIntroStudioController, type IntroStudioController } from './controllers/introStudioController';
+import { dressCharacter } from './controllers/dressCharacter';
+import { createStudioIntrosPanel } from './ui/studioIntrosPanel';
+import { fetchIntros, recordIntro, saveIntro } from './services/dailyIntros';
+import type { ResolvedLayer } from './animation/studioMix';
 import { createStudioController, type StudioController } from './controllers/studioController';
 import { createSavedSequencesStore } from './state/savedSequences';
 import { initSaveAndShare, saveRegistry } from './controllers/saveAndShare';
@@ -828,8 +833,15 @@ async function main(): Promise<void> {
   // Studio "Beat" section: synthesized music, snap-to-beat routines, bounce and record with sound.
   const studioBeatStore = createStudioBeatStore(getLocalStorage());
   const studioBeat = createStudioBeatController({ store: studioBeatStore, getLead: () => getCharacter(getPrimaryCharacterId()) });
+  /** The studio's intro editor; only on the dev server, which stores the intros. */
+  let intros: IntroStudioController | null = null;
+  /** Backup dancers of the intro being recorded by scripts/export-daily-intros.mjs. */
+  let exportCast: readonly string[] | null = null;
   const studioPanel = createStudioPanel({
-    studio,
+    studio: {
+      ...studio,
+      playRoutine: (steps, startAt, from) => studio.playRoutine(steps, startAt, { from, camera: intros?.playbackCamera() }),
+    },
     savedSequences,
     routineBeat: { ...studioBeatStore, setSnap: (snap) => studioBeatStore.set({ snap }), nextBarStartMs: studioBeat.nextBarStartMs },
   });
@@ -971,8 +983,27 @@ async function main(): Promise<void> {
     resolveModelPath: async (skinPath) =>
       ARM_MODEL_PATHS[(await detectArmModelFromPath(skinPath)) ?? 'classic'],
     getRoster: () => residents.get(),
+    getCast: () => exportCast ?? intros?.getCast() ?? [],
     getCameraSerial: studioStage.userCameraSerial,
   });
+  const leadDress = {
+    getCharacter: () => getCharacter(getPrimaryCharacterId()),
+    switchSkin: (path: string) => characterController.switchSkin(getPrimaryCharacterId(), path),
+    setModel: (path: string) => characterController.setModel(getPrimaryCharacterId(), path),
+  };
+  if (import.meta.env.DEV) {
+    intros = createIntroStudioController({
+      api: { fetchIntros, saveIntro, recordIntro },
+      studio,
+      routine: studioPanel.routine,
+      dancers: { getSettings: groupDance.get, setSettings: groupDance.set, subscribe: groupDance.subscribe, skins: () => studioDancers.skins() },
+      dress: async (path, armModel) => dressCharacter(leadDress, path, armModel ?? (await detectArmModelFromPath(path)) ?? 'classic'),
+      getLibrarySkins: () => skinsList,
+      stopTurntable: () => studioStage.setTurntable(false),
+    });
+    createStudioIntrosPanel({ mount: document.getElementById('studio-panel'), intros });
+    void intros.load();
+  }
 
   const creatorPoseController = createCreatorPoseController({
     getCharacter,
@@ -1256,12 +1287,18 @@ async function main(): Promise<void> {
 
   if (import.meta.env.DEV) {
     installIntroExport({
-      getCharacter: () => getCharacter(getPrimaryCharacterId()),
+      ...leadDress,
       getSceneContext: () => sceneContext,
-      switchSkin: (path) => characterController.switchSkin(getPrimaryCharacterId(), path),
-      setModel: (path) => characterController.setModel(getPrimaryCharacterId(), path),
       getFacing: () => animationManager.getFacing(),
       isStudioActive: () => studio.isActive(),
+      dancers: {
+        cast: (dancers) => {
+          exportCast = dancers?.skins ?? [];
+          groupDance.set(dancers ?? { count: 0 });
+        },
+        onStage: () => studioDancers.characters(),
+        update: (delta: number, weights: Map<string, ResolvedLayer>) => studioDancers.update(delta, 'studio', weights),
+      },
     });
     // Dev-only handle for poking at the home world from the console.
     (window as unknown as Record<string, unknown>).__world = {

@@ -1,7 +1,7 @@
 package net.lynnv.dailyintro;
 
 import com.mojang.blaze3d.platform.NativeImage;
-import java.nio.file.Files;
+import com.mojang.blaze3d.systems.RenderSystem;
 import java.util.concurrent.CompletableFuture;
 import net.lynnv.dailyintro.ClipLibrary.Clip;
 import net.lynnv.dailyintro.IntroLayout.Box;
@@ -17,15 +17,16 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Plays one clip on the HUD: the sheet is decoded off the render thread, uploaded as one texture,
- * and a frame is picked from it by elapsed time. The texture is released when the clip ends.
+ * Plays one clip on the HUD. A {@link FrameStream} unpacks its frames just ahead of time on another
+ * thread; the one that is due by the clock is written into a texture the size of a single frame.
+ * Everything is released when the clip ends.
  *
  * The dancer fades in while already moving, rising a little into place; once it has arrived the
  * outfit's name appears underneath and grows to its full size. Both fade out together at the end.
  */
 public final class IntroPlayer {
 	private static final Logger LOGGER = LoggerFactory.getLogger("dailyintro");
-	private static final Identifier TEXTURE = Identifier.fromNamespaceAndPath("dailyintro", "intro_sheet");
+	private static final Identifier TEXTURE = Identifier.fromNamespaceAndPath("dailyintro", "intro_frame");
 	private static final double FADE_IN_SECONDS = 0.8;
 	private static final double FADE_OUT_SECONDS = 0.45;
 	/** How far below its place the dancer starts, as a share of its height. */
@@ -41,8 +42,7 @@ public final class IntroPlayer {
 	private static Clip playing;
 	private static boolean looping;
 	private static TextureResources texture;
-	private static int textureWidth;
-	private static int textureHeight;
+	private static FrameStream<NativeImage> frames;
 	private static long startedNanos;
 	private static int request;
 
@@ -80,30 +80,38 @@ public final class IntroPlayer {
 
 	/** Start a clip; a looping clip repeats, fully shown, until {@link #stop()}. */
 	public static void play(Clip clip, boolean loop) {
+		record Opened(FrameStream.Source<NativeImage> source, NativeImage first) {
+		}
 		int mine = ++request;
 		Minecraft client = Minecraft.getInstance();
 		CompletableFuture
 				.supplyAsync(() -> {
 					try {
-						return NativeImage.read(Files.readAllBytes(clip.sheet()));
+						FrameStream.Source<NativeImage> source = ClipFrames.open(clip);
+						try {
+							return new Opened(source, source.unpack(0));
+						} catch (Exception e) {
+							source.close();
+							throw e;
+						}
 					} catch (Exception e) {
 						throw new IllegalStateException(e);
 					}
 				})
-				.whenCompleteAsync((image, error) -> {
+				.whenCompleteAsync((opened, error) -> {
 					if (error != null) {
 						LOGGER.warn("Could not load intro clip {}", clip.name(), error);
 						return;
 					}
-					try (image) {
+					try (NativeImage first = opened.first()) {
 						if (mine != request) {
+							opened.source().close();
 							return;
 						}
 						release();
-						texture = TextureResources.from2dImage(() -> "daily-intro-" + clip.name(), image);
+						texture = TextureResources.from2dImage(() -> "daily-intro-" + clip.name(), first);
 						client.getTextureManager().registerProvider(TEXTURE, new ExternalTextureProvider(texture));
-						textureWidth = image.getWidth();
-						textureHeight = image.getHeight();
+						frames = new FrameStream<>(opened.source(), clip.frameCount(), loop, 1);
 						playing = clip;
 						looping = loop;
 						startedNanos = System.nanoTime();
@@ -117,6 +125,10 @@ public final class IntroPlayer {
 	}
 
 	private static void release() {
+		if (frames != null) {
+			frames.close();
+			frames = null;
+		}
 		if (texture != null) {
 			Minecraft.getInstance().getTextureManager().release(TEXTURE);
 			texture.close();
@@ -138,6 +150,15 @@ public final class IntroPlayer {
 		return 1.0 + (overshoot + 1.0) * Math.pow(clamped - 1.0, 3) + overshoot * Math.pow(clamped - 1.0, 2);
 	}
 
+	/** Put the frame that is due into the texture, if a newer one has been unpacked. */
+	private static void showFrame(long position) {
+		try (NativeImage due = frames.take(position)) {
+			if (due != null) {
+				due.writeToGpuTexture(RenderSystem.getDevice().createCommandEncoder(), texture.texture());
+			}
+		}
+	}
+
 	public static void extract(GuiGraphicsExtractor graphics) {
 		Clip clip = playing;
 		if (clip == null) {
@@ -149,10 +170,15 @@ public final class IntroPlayer {
 			release();
 			return;
 		}
+		if (frames.failure() != null) {
+			LOGGER.warn("Intro clip {} stopped early", clip.name(), frames.failure());
+			release();
+			return;
+		}
+		showFrame((long) (elapsed * clip.fps()));
 		double arrive = looping ? 1.0 : easeOut(elapsed / FADE_IN_SECONDS);
 		double leave = looping ? 1.0 : Math.max(0.0, Math.min(1.0, (total - elapsed) / FADE_OUT_SECONDS));
 		double nameIn = looping ? 1.0 : (elapsed - NAME_STARTS_SECONDS) / NAME_GROWS_SECONDS;
-		int frame = Math.min(clip.frameCount() - 1, (int) ((elapsed % total) * clip.fps()));
 
 		Font font = Minecraft.getInstance().font;
 		Box box = box(graphics.guiWidth(), graphics.guiHeight(), font.lineHeight);
@@ -161,14 +187,14 @@ public final class IntroPlayer {
 				TEXTURE,
 				box.x(),
 				box.y() + (int) Math.round((1.0 - arrive) * RISE_SHARE * box.height()),
-				(float) ((frame % clip.columns()) * clip.frameWidth()),
-				(float) ((frame / clip.columns()) * clip.frameHeight()),
+				0f,
+				0f,
 				box.width(),
 				box.height(),
 				clip.frameWidth(),
 				clip.frameHeight(),
-				textureWidth,
-				textureHeight,
+				clip.frameWidth(),
+				clip.frameHeight(),
 				ARGB.white((float) (arrive * leave))
 		);
 

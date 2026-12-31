@@ -10,13 +10,14 @@ import net.lynnv.dailyintro.IntroMoveScreen;
 import net.lynnv.dailyintro.IntroPlayer;
 
 /**
- * Screenshots of a clip playing on the HUD. Needs at least one clip in the test client's
- * {@code config/daily-intro/clips}. Run with {@code ./gradlew runClientGameTest}.
+ * Screenshots of a clip playing on the HUD. Needs at least one clip in
+ * {@code build/test-clips}. Also prints what playing costs. Run with {@code ./gradlew runClientGameTest}.
  */
 @SuppressWarnings("UnstableApiUsage")
 public class DailyIntroClientGameTest implements FabricClientGameTest {
 	@Override
 	public void runTest(ClientGameTestContext context) {
+		PlaybackMeter.install();
 		try (TestSingleplayerContext world = context.worldBuilder().create()) {
 			world.getConnection().waitForChunksRender();
 			world.getServer().runCommand("time set 1000");
@@ -25,6 +26,11 @@ public class DailyIntroClientGameTest implements FabricClientGameTest {
 			List<Clip> clips = context.computeOnClient(client -> DailyIntroClient.reload());
 			if (clips.isEmpty()) {
 				throw new AssertionError("No intro clips in " + DailyIntroClient.clipsDir());
+			}
+			for (int round = 0; round < 3; round++) {
+				for (Clip clip : clips) {
+					PlaybackMeter.measure(context, clip);
+				}
 			}
 			context.runOnClient(client -> IntroPlayer.play(clips.get(0)));
 			context.waitFor(client -> IntroPlayer.isPlaying(), 200);

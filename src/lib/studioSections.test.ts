@@ -12,10 +12,10 @@ import {
 } from './studioSections';
 
 describe('studioSections', () => {
-  test('the mixer comes first and starts open; the stage dressing starts collapsed', () => {
-    assert.equal(STUDIO_SECTION_ORDER[0], 'clips');
+  test('intros, their steps and the mixer come first and start open; the stage dressing starts collapsed', () => {
+    assert.deepEqual(STUDIO_SECTION_ORDER.slice(0, 3), ['intros', 'routine', 'clips']);
     assert.equal(STUDIO_SECTION_ORDER.at(-1), 'capture');
-    for (const id of ['clips', 'crossfade', 'routine'] as const) assert.equal(DEFAULT_STUDIO_SECTIONS_OPEN[id], true);
+    for (const id of ['intros', 'clips', 'crossfade', 'routine'] as const) assert.equal(DEFAULT_STUDIO_SECTIONS_OPEN[id], true);
     for (const id of ['capture', 'dancers', 'backdrop', 'cameraMoves'] as const) {
       assert.equal(DEFAULT_STUDIO_SECTIONS_OPEN[id], false);
     }
@@ -26,7 +26,7 @@ describe('studioSections', () => {
     assert.ok(isStudioSectionId('backdrop'));
     assert.ok(!isStudioSectionId('nope'));
     assert.ok(!isStudioSectionId(3));
-    assert.ok(studioSectionIndex('clips') < studioSectionIndex('routine'));
+    assert.ok(studioSectionIndex('routine') < studioSectionIndex('clips'));
     assert.ok(studioSectionIndex('routine') < studioSectionIndex('capture'));
   });
 

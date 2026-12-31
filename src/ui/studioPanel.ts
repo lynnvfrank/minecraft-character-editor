@@ -18,6 +18,7 @@ import { describeBlend } from '../animation/studioMix';
 import {
   addPause,
   addStep,
+  addStepLayer,
   blendStepToMix,
   clampStepDuration,
   DEFAULT_STEP_SEC,
@@ -28,9 +29,12 @@ import {
   MIN_STEP_SEC,
   moveStep,
   removeStep,
+  removeStepLayer,
   selectionAfterMove,
   selectionAfterRemove,
   setStepDuration,
+  setStepLayer,
+  stepStart,
   toSavedSteps,
   updateStep,
   type RoutineStep,
@@ -62,8 +66,11 @@ export type StudioPanelApi = {
   reset: () => void;
   toBlendStep: (durationSec: number) => BlendStep | null;
   setMix: (mix: StudioMix) => void;
-  /** `startAtMs` (performance.now() time) delays the start, e.g. to the beat's next bar line. */
-  playRoutine: (steps: readonly RoutineStep[], startAtMs?: number | null) => boolean;
+  /**
+   * `startAtMs` (performance.now() time) delays the start, e.g. to the beat's next bar line;
+   * `from` starts that many seconds in.
+   */
+  playRoutine: (steps: readonly RoutineStep[], startAtMs?: number | null, from?: number) => boolean;
   stopRoutine: () => void;
 };
 
@@ -197,6 +204,7 @@ export function createStudioPanel(deps: StudioPanelDeps) {
   let draft: readonly RoutineStep[] = [];
   /** Step whose mix is loaded in the sliders ("Update step" writes back to it). */
   let selected: number | null = null;
+  const routineListeners = new Set<() => void>();
 
   function numInput(value: number, label: string): HTMLInputElement {
     const n = el('input', 'studio-input studio-input--num');
@@ -271,6 +279,11 @@ export function createStudioPanel(deps: StudioPanelDeps) {
   const stepList = el('ol', 'studio-steps');
   stepList.id = 'studio-step-list';
 
+  /** The selected step's clips, each with its share, starting point and speed. */
+  const stepEditor = el('div', 'studio-step-editor');
+  stepEditor.id = 'studio-step-editor';
+  stepEditor.setAttribute('role', 'group');
+
   const playRow = el('div', 'studio-row studio-routine-foot');
   const totalLabel = el('span', 'studio-routine-total');
   const clearBtn = el('button', 'studio-btn', 'Clear');
@@ -293,7 +306,7 @@ export function createStudioPanel(deps: StudioPanelDeps) {
   saveRow.append(nameInput, saveBtn);
   const saveMsg = el('p', 'studio-hint');
   saveMsg.setAttribute('role', 'status');
-  routine.append(snapRow, addRow, stepList, playRow, saveRow, saveMsg);
+  routine.append(snapRow, addRow, stepList, stepEditor, playRow, saveRow, saveMsg);
 
   const stepText = (s: RoutineStep) => (s.type === 'blend' ? describeBlend(s, labelFor) : 'Pause');
   const stepLength = () => (snapped() ? beatSecs(durBeats) : clampStepDuration(Number(durInput.value || NaN)));
@@ -304,13 +317,91 @@ export function createStudioPanel(deps: StudioPanelDeps) {
 
   /** Every change to the draft goes through here: it ends a running preview and redraws. */
   function setDraft(next: readonly RoutineStep[], nextSelected: number | null) {
-    if (next !== draft) studio.stopRoutine();
+    const changed = next !== draft;
+    if (changed) studio.stopRoutine();
     draft = next;
     selected = nextSelected != null && nextSelected < draft.length ? nextSelected : null;
     renderRoutine();
+    if (changed) routineListeners.forEach((fn) => fn());
+  }
+
+  /** Clips that can go into a step, by name; `current` stays listed even if it is a walk or turn. */
+  function clipSelect(current: string, label: string): HTMLSelectElement {
+    const sel = el('select', 'studio-select');
+    sel.title = label;
+    sel.setAttribute('aria-label', label);
+    const keys = [...labels.keys()].filter((k) => k === current || !MOVEMENT_CLIPS.test(k));
+    keys.sort((x, y) => labelFor(x).localeCompare(labelFor(y)));
+    sel.append(...keys.map((k) => new Option(`${moveEmoji(k)} ${labelFor(k)}`, k)));
+    sel.value = current;
+    return sel;
+  }
+
+  /** A change made in the step editor: keep the sliders showing the same step. */
+  function editStep(next: readonly RoutineStep[]) {
+    const step = selected == null ? null : next[selected];
+    if (step?.type === 'blend' && next !== draft) studio.setMix(blendStepToMix(step));
+    setDraft(next, selected);
+  }
+
+  function renderStepEditor() {
+    const i = selected;
+    const step = i == null ? null : draft[i];
+    stepEditor.hidden = step?.type !== 'blend';
+    if (i == null || step?.type !== 'blend') return stepEditor.replaceChildren();
+    stepEditor.setAttribute('aria-label', `Moves in step ${i + 1}`);
+    const number = (text: string, value: number, max: number, inc: number, title: string, onChange: (v: number) => void) => {
+      const wrap = el('label', 'studio-step-field');
+      const n = numInput(value, title);
+      n.min = '0';
+      n.max = String(max);
+      n.step = String(inc);
+      n.addEventListener('change', () => {
+        const v = Number(n.value || NaN);
+        if (Number.isFinite(v)) onChange(v);
+        else renderStepEditor();
+      });
+      wrap.append(document.createTextNode(text), n);
+      return wrap;
+    };
+    const rows = step.layers.map((layer, l) => {
+      const row = el('div', 'studio-step-move');
+      const top = el('div', 'studio-row');
+      const pick = clipSelect(layer.name, `Move ${l + 1}`);
+      pick.addEventListener('change', () => editStep(setStepLayer(draft, i, l, { name: pick.value })));
+      top.append(pick);
+      if (step.layers.length > 1) {
+        const del = iconBtn('✕', `Take ${labelFor(layer.name)} out of this step`);
+        del.addEventListener('click', () => editStep(removeStepLayer(draft, i, l)));
+        top.append(del);
+      }
+      const nums = el('div', 'studio-row');
+      nums.append(
+        number('Start', layer.at ?? 0, 60, 0.1, 'Seconds into the move where this step begins', (at) => editStep(setStepLayer(draft, i, l, { at }))),
+        number('Speed', layer.timeScale ?? 1, 2, 0.1, 'Playback speed; 0 holds the pose', (timeScale) => editStep(setStepLayer(draft, i, l, { timeScale })))
+      );
+      if (step.layers.length > 1) {
+        nums.append(number('%', Math.round(layer.weight * 100), 100, 5, 'Share of the blend', (v) => editStep(setStepLayer(draft, i, l, { weight: Math.min(100, v) / 100 }))));
+      }
+      row.append(top, nums);
+      return row;
+    });
+    const foot = el('div', 'studio-row');
+    const blendIn = clipSelect('', 'Blend in another move');
+    blendIn.prepend(new Option('Blend in…', ''));
+    blendIn.value = '';
+    blendIn.addEventListener('change', () => editStep(addStepLayer(draft, i, blendIn.value)));
+    const fromHere = el('button', 'studio-btn', '▶ From here');
+    fromHere.type = 'button';
+    fromHere.id = 'studio-play-from-btn';
+    fromHere.title = 'Play the routine from this step';
+    fromHere.addEventListener('click', () => studio.playRoutine(draft, null, stepStart(draft, i)));
+    foot.append(blendIn, fromHere);
+    stepEditor.replaceChildren(...rows, foot);
   }
 
   function renderRoutine() {
+    renderStepEditor();
     stepList.replaceChildren(
       ...draft.map((s, i) => {
         const li = el('li', 'studio-step');
@@ -323,7 +414,7 @@ export function createStudioPanel(deps: StudioPanelDeps) {
           if (s.type === 'blend') studio.setMix(blendStepToMix(s));
           else studio.stopRoutine();
           setDraft(draft, i);
-          say(s.type === 'blend' ? `Step ${i + 1} is in the sliders. Tweak it, then Update step.` : '');
+          say(s.type === 'blend' ? `Step ${i + 1} is in the sliders. Tweak it, then Update step, or change its moves below.` : '');
         });
         const dur = snapped() ? beatSelect(s.duration, `Step ${i + 1} length (beats)`) : numInput(s.duration, `Step ${i + 1} length (seconds)`);
         dur.addEventListener('change', () => {
@@ -396,14 +487,15 @@ export function createStudioPanel(deps: StudioPanelDeps) {
     setDraft([], null);
     say('');
   });
-  playBtn.addEventListener('click', () => {
+  function togglePlay() {
     const snap = studio.getSnapshot();
     if (snap.routineIndex != null || snap.routinePending) return studio.stopRoutine();
     // With the beat playing, start on the next bar line so the dance lands on the music.
     const startAt = deps.routineBeat?.nextBarStartMs() ?? null;
     if (!studio.playRoutine(draft, startAt)) say('Add a step first.');
     else say(startAt != null ? 'Starting on the next bar…' : '');
-  });
+  }
+  playBtn.addEventListener('click', togglePlay);
   saveBtn.addEventListener('click', () => {
     let steps: readonly RoutineStep[] = draft;
     if (steps.length === 0) {
@@ -641,5 +733,21 @@ export function createStudioPanel(deps: StudioPanelDeps) {
   renderSaved();
   renderRoutine();
   render();
-  return { setAnimations };
+  return {
+    setAnimations,
+    /** The Routine section's draft, for features that load and save whole routines. */
+    routine: {
+      get: () => draft,
+      set: (steps: readonly RoutineStep[]) => {
+        setDraft(steps, null);
+        say('');
+      },
+      selected: () => selected,
+      play: togglePlay,
+      subscribe: (listener: () => void) => {
+        routineListeners.add(listener);
+        return () => routineListeners.delete(listener);
+      },
+    },
+  };
 }

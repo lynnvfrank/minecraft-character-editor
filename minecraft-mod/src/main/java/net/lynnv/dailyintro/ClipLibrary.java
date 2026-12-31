@@ -3,27 +3,33 @@ package net.lynnv.dailyintro;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.Reader;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.stream.Stream;
 import javax.imageio.ImageIO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * The recorded intro clips in {@code config/daily-intro/clips}. Each clip is a folder with
- * {@code sheet.png} (the frames), {@code skin.png} (the outfit it shows) and {@code clip.json},
- * written by the character editor's {@code scripts/export-daily-intros.mjs}.
+ * The recorded intro clips in {@code config/daily-intro/clips}: {@code .intro} files (see
+ * {@link IntroFile}), and folders from before that format with {@code sheet.png} (all frames on
+ * one picture), {@code skin.png} and {@code clip.json}. A file wins over a folder of the same name.
  */
 public final class ClipLibrary {
-	/** One clip. Frames run left to right, top to bottom on the sheet; {@code label} is the outfit's name. */
-	public record Clip(String name, String label, Path sheet, int frameWidth, int frameHeight, int columns, int frameCount, int fps, int[] skin) {
+	/**
+	 * One clip. {@code label} is the outfit's name and {@code skin} its pixels, empty when it belongs
+	 * to no outfit. {@code sheetColumns} is 0 for an {@code .intro} file; on an older sheet the frames
+	 * run left to right, top to bottom.
+	 */
+	public record Clip(String name, String label, Path file, int frameWidth, int frameHeight, int sheetColumns, int frameCount, int fps, int[] skin) {
 		public double seconds() {
 			return frameCount / (double) fps;
 		}
@@ -36,25 +42,43 @@ public final class ClipLibrary {
 	}
 
 	public static List<Clip> load(Path clipsDir) {
-		List<Clip> clips = new ArrayList<>();
 		if (!Files.isDirectory(clipsDir)) {
-			return clips;
+			return List.of();
 		}
-		try (Stream<Path> folders = Files.list(clipsDir)) {
-			for (Path folder : folders.filter(Files::isDirectory).sorted(Comparator.comparing(Path::toString)).toList()) {
+		Map<String, Clip> clips = new TreeMap<>();
+		try (Stream<Path> found = Files.list(clipsDir)) {
+			List<Path> foldersFirst = found.sorted(Comparator.comparing(path -> !Files.isDirectory(path))).toList();
+			for (Path path : foldersFirst) {
+				boolean folder = Files.isDirectory(path);
+				if (!folder && !path.toString().endsWith(IntroFile.EXTENSION)) {
+					continue;
+				}
 				try {
-					clips.add(read(folder));
+					Clip clip = folder ? readFolder(path) : readFile(path);
+					clips.put(clip.name(), clip);
 				} catch (Exception e) {
-					LOGGER.warn("Skipping intro clip {}", folder, e);
+					LOGGER.warn("Skipping intro clip {}: {}", path, e.toString());
 				}
 			}
 		} catch (IOException e) {
 			LOGGER.warn("Could not list intro clips in {}", clipsDir, e);
 		}
-		return clips;
+		return List.copyOf(clips.values());
 	}
 
-	private static Clip read(Path folder) throws IOException {
+	private static String labelOr(String label, String name) {
+		return label.isEmpty() ? name.replace('_', ' ').replace('-', ' ').trim() : label;
+	}
+
+	private static Clip readFile(Path file) throws IOException {
+		IntroFile.Header header = IntroFile.readHeader(file);
+		String fileName = file.getFileName().toString();
+		String name = fileName.substring(0, fileName.length() - IntroFile.EXTENSION.length());
+		int[] skin = header.skin() == null ? new int[0] : readSkin(new ByteArrayInputStream(header.skin()));
+		return new Clip(name, labelOr(header.label(), name), file, header.width(), header.height(), 0, header.frameCount(), header.fps(), skin);
+	}
+
+	private static Clip readFolder(Path folder) throws IOException {
 		JsonObject json;
 		try (Reader reader = Files.newBufferedReader(folder.resolve("clip.json"))) {
 			json = GSON.fromJson(reader, JsonObject.class);
@@ -73,7 +97,7 @@ public final class ClipLibrary {
 		String label = json.has("label") ? json.get("label").getAsString().trim() : "";
 		return new Clip(
 				name,
-				label.isEmpty() ? name.replace('_', ' ').replace('-', ' ').trim() : label,
+				labelOr(label, name),
 				sheet,
 				json.get("frameWidth").getAsInt(),
 				json.get("frameHeight").getAsInt(),

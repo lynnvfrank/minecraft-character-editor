@@ -59,6 +59,8 @@ export type StudioDancersDeps = {
   getAnimations: () => AnimationEntry[];
   /** Rig for a skin (slim or classic arms). */
   resolveModelPath: (skinPath: string) => Promise<string>;
+  /** Skins picked for the dancers, one per place; places without one are cast from the residents. */
+  getCast?: () => readonly (string | null)[];
   /** Skins chosen to live in the village, or null when the user never chose. */
   getRoster: () => readonly string[] | null;
   /**
@@ -151,7 +153,8 @@ export function createStudioDancersController(deps: StudioDancersDeps) {
 
   function addSlot(lead: CharacterState): boolean {
     const skins = deps.getSkins();
-    const [skin] = pickDancerSkins({
+    const cast = deps.getCast?.()[slots.length];
+    const [skin] = cast ? [cast] : pickDancerSkins({
       roster: deps.getRoster(),
       available: skins.map((s) => s.path),
       exclude: [lead.currentSkin, ...slots.map((s) => s.skin)],
@@ -250,7 +253,7 @@ export function createStudioDancersController(deps: StudioDancersDeps) {
   }
 
   /** Every frame, on every route (off stage it only cleans up). Call after the studio's own update. */
-  function update(delta: number, route: Route): void {
+  function update(delta: number, route: Route, leadWeights: ClipWeights = deps.getLeadWeights()): void {
     adoptLoaded();
     const lead = deps.getLead();
     const settings = deps.getSettings();
@@ -272,6 +275,9 @@ export function createStudioDancersController(deps: StudioDancersDeps) {
     onStage = true;
 
     while (slots.length > settings.count) removeSlot(slots[slots.length - 1]!);
+    // A place that was cast again empties, with the ones after it, so everyone keeps their place.
+    const recast = slots.findIndex((slot, i) => (deps.getCast?.()[i] ?? slot.skin) !== slot.skin);
+    while (recast >= 0 && slots.length > recast) removeSlot(slots[slots.length - 1]!);
     if (!loadFailed && deps.getSkins().length > 0) {
       while (slots.length < settings.count && addSlot(lead)) {
         /* one per missing dancer */
@@ -296,14 +302,14 @@ export function createStudioDancersController(deps: StudioDancersDeps) {
     if (decision === 'frame' || decision === 'skip') pendingReframe = null;
 
     clock += delta;
-    history.record(clock, deps.getLeadWeights());
+    history.record(clock, leadWeights);
     const offsetSec = settings.offsetSec;
     if (offsetSec !== lastOffsetSec) {
       // Restart the dancers' clips so they pick up the new phase.
       lastOffsetSec = offsetSec;
       for (const slot of slots) slot.char?.mixer.stopAllAction();
     }
-    const weights = history.at(clock - offsetSec) ?? deps.getLeadWeights();
+    const weights = history.at(clock - offsetSec) ?? leadWeights;
 
     const yaw = deps.getFacing();
     const offsets = formationOffsets(settings.formation, slots.length);
@@ -322,6 +328,8 @@ export function createStudioDancersController(deps: StudioDancersDeps) {
 
   return {
     update,
+    /** Skins of the dancers, in formation order. */
+    skins: (): string[] => slots.map((s) => s.skin),
     /** Dancers on stage right now (loaded ones only). */
     count: (): number => slots.filter((s) => s.char).length,
     /** The loaded dancers (they aren't in the scene's `characters` record). */

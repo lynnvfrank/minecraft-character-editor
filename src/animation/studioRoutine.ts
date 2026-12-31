@@ -64,10 +64,81 @@ export function removeStep(steps: readonly RoutineStep[], index: number): readon
   return steps.filter((_, i) => i !== index);
 }
 
-/** Replace a step's clips with a new blend; the step keeps its length (and becomes a blend). */
+/** Replace a step's clips with a new blend; the step keeps its length and where its clips start. */
 export function updateStep(steps: readonly RoutineStep[], index: number, blend: BlendStep): readonly RoutineStep[] {
   if (!inRange(steps, index)) return steps;
-  return steps.map((s, i) => (i === index ? { type: 'blend', layers: blend.layers, duration: s.duration } : s));
+  return steps.map((s, i): RoutineStep => {
+    if (i !== index) return s;
+    const before = s.type === 'blend' ? s.layers : [];
+    const layers = blend.layers.map((l) => {
+      const at = before.find((b) => b.name === l.name)?.at;
+      return at == null || l.at != null ? l : { ...l, at };
+    });
+    return { type: 'blend', layers, duration: s.duration };
+  });
+}
+
+function editLayers(
+  steps: readonly RoutineStep[],
+  index: number,
+  edit: (layers: readonly BlendLayerSpec[]) => BlendLayerSpec[] | null
+): readonly RoutineStep[] {
+  const step = steps[index];
+  if (step?.type !== 'blend') return steps;
+  const layers = edit(step.layers);
+  return layers ? steps.map((s, i) => (i === index ? { ...step, layers } : s)) : steps;
+}
+
+/** Scale every layer except `keep` so the weights add up to 1. */
+function fillWeights(layers: readonly BlendLayerSpec[], keep: number): BlendLayerSpec[] {
+  const room = 1 - clamp(layers[keep]?.weight ?? 0, 0, 1);
+  const others = layers.reduce((sum, l, i) => (i === keep ? sum : sum + l.weight), 0);
+  const count = layers.length - (layers[keep] ? 1 : 0);
+  return layers.map((l, i) =>
+    i === keep ? { ...l, weight: round3(1 - room) } : { ...l, weight: round3(others > 0 ? (l.weight / others) * room : room / count) }
+  );
+}
+
+/**
+ * Change one clip of a step. A different clip starts from its beginning again; a new weight makes
+ * the step's other clips share what is left.
+ */
+export function setStepLayer(
+  steps: readonly RoutineStep[],
+  index: number,
+  layer: number,
+  patch: Partial<BlendLayerSpec>
+): readonly RoutineStep[] {
+  return editLayers(steps, index, (layers) => {
+    const was = layers[layer];
+    if (!was) return null;
+    if (patch.name != null && patch.name !== was.name && layers.some((l) => l.name === patch.name)) return null;
+    const next: BlendLayerSpec = { ...was, ...patch };
+    if (patch.name != null && patch.name !== was.name && patch.at == null) delete next.at;
+    if (next.timeScale != null) next.timeScale = round3(clamp(next.timeScale, MIN_TIME_SCALE, MAX_TIME_SCALE));
+    if (next.at != null) next.at = round3(Math.max(0, Number.isFinite(next.at) ? next.at : 0));
+    const out = layers.map((l, i) => (i === layer ? next : l));
+    return patch.weight != null && out.length > 1 ? fillWeights(out, layer) : out;
+  });
+}
+
+/** Blend another clip into a step, with an equal share. */
+export function addStepLayer(steps: readonly RoutineStep[], index: number, name: string): readonly RoutineStep[] {
+  return editLayers(steps, index, (layers) =>
+    layers.some((l) => l.name === name) ? null : fillWeights([...layers, { name, weight: 1 / (layers.length + 1) }], layers.length)
+  );
+}
+
+/** Take a clip out of a step; the last one stays. */
+export function removeStepLayer(steps: readonly RoutineStep[], index: number, layer: number): readonly RoutineStep[] {
+  return editLayers(steps, index, (layers) =>
+    layers.length < 2 || !layers[layer] ? null : fillWeights(layers.filter((_, i) => i !== layer), -1)
+  );
+}
+
+/** When step `index` begins, in seconds. */
+export function stepStart(steps: readonly RoutineStep[], index: number): number {
+  return totalDuration(steps.slice(0, Math.max(0, index)));
 }
 
 export function setStepDuration(steps: readonly RoutineStep[], index: number, durationSec: number): readonly RoutineStep[] {
@@ -198,6 +269,16 @@ export function toSavedSteps(steps: readonly RoutineStep[]): SavedSequenceStep[]
       ? { type: 'blend', layers: s.layers.map((l) => ({ ...l })), duration: s.duration }
       : { type: 'pause', duration: s.duration }
   );
+}
+
+/** Saved steps as fixed-length routine steps (a single clip becomes a one-layer blend). */
+export function toRoutineSteps(steps: readonly SavedSequenceStep[]): RoutineStep[] {
+  return steps.map((s): RoutineStep => {
+    const duration = s.duration ?? 1;
+    if (s.type === 'blend') return { type: 'blend', layers: s.layers.map((l) => ({ ...l })), duration };
+    if (s.type === 'animation') return { type: 'blend', layers: [{ name: s.name, weight: 1 }], duration };
+    return { type: 'pause', duration };
+  });
 }
 
 /** "1 step · 2s", "3 steps · 6.5s". */

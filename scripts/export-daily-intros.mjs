@@ -4,43 +4,42 @@
  * Records a short dance intro for every outfit in a Daily Dress wardrobe.
  *
  * For each skin PNG it opens the dance studio in a headless browser, plays one of the intro
- * routines in scripts/daily-intro-routines.json and writes a clip folder the
- * "Daily Intro" Minecraft mod can play:
- *
- *   <out>/<skin name>/sheet.png   transparent sprite sheet, frames left to right, top to bottom
- *   <out>/<skin name>/skin.png    copy of the skin, used by the mod to recognise the outfit
- *   <out>/<skin name>/clip.json   frame size, columns, frame count, fps, routine, label
+ * routines in scripts/daily-intro-routines.json and writes `<out>/<skin name>.intro`, which the
+ * "Daily Intro" Minecraft mod plays. The format is in docs/intro-clip-format.md; the file carries
+ * the skin, so the mod recognises the outfit, and the routine it was recorded from.
  *
  * `label` is the outfit name shown under the dance. Names come from `names.json` beside the clips
  * folder (`{ "<skin name>": "<outfit name>" }`); a skin not listed there keeps the label already
- * in its clip.json, or gets one made from its file name.
+ * in its clip, or gets one made from its file name.
  *
  * A routine with an `outfit` (the skin's file name without .png) is choreographed for that outfit.
  * Skins with no routine of their own share the routines that have no `outfit`, handed out in turn.
  * A clip is recorded again when its skin or its routine has changed.
  *
+ * A routine's `dancers` (count, formation, delay and their skins) dance along in a wider frame.
+ *
  * Usage: node scripts/export-daily-intros.mjs [--wardrobe <dir>] [--out <dir>] [--only <text>]
- *        [--routine <id>] [--durations] [--force]
+ *        [--skin <name>] [--routine <id>] [--port <number>] [--durations] [--force]
  */
 
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer';
 import { createServer } from 'vite';
+import introPaths from '../server/dailyIntroPaths.js';
+import { readIntroFile, writeIntroFile } from './introFile.mjs';
+import { repackPng } from './repackPng.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PROFILE_CONFIG = path.join(
-  os.homedir(), 'AppData', 'Roaming', 'ModrinthApp', 'profiles', 'Survival with Audrey Next', 'config'
-);
-const PORT = 5199;
 
 function parseArgs(argv) {
   const args = {
-    wardrobe: path.join(PROFILE_CONFIG, 'daily-dress', 'sync-outbox'),
-    out: path.join(PROFILE_CONFIG, 'daily-intro', 'clips'),
+    wardrobe: introPaths.WARDROBE_DIR,
+    out: introPaths.CLIPS_DIR,
     only: null,
+    skin: null,
+    port: '5209',
     routine: null,
     lighting: null,
     durations: false,
@@ -50,7 +49,7 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a === '--durations') args.durations = true;
     else if (a === '--force') args.force = true;
-    else if (a === '--wardrobe' || a === '--out' || a === '--only' || a === '--routine' || a === '--lighting') args[a.slice(2)] = argv[++i];
+    else if (a === '--wardrobe' || a === '--out' || a === '--only' || a === '--skin' || a === '--port' || a === '--routine' || a === '--lighting') args[a.slice(2)] = argv[++i];
     else throw new Error(`Unknown option ${a}`);
   }
   return args;
@@ -70,36 +69,29 @@ export function outfitLabel(name) {
   return words.map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 }
 
-/** Skins in the wardrobe folder, with the arm model Daily Dress recorded for each. */
-function readWardrobe(dir) {
-  const metaPath = path.join(dir, 'daily-dress-wardrobe.json');
-  const meta = fs.existsSync(metaPath) ? JSON.parse(fs.readFileSync(metaPath, 'utf8')).skins ?? {} : {};
-  return fs
-    .readdirSync(dir)
-    .filter((f) => f.toLowerCase().endsWith('.png'))
-    .sort()
-    .map((file) => ({
-      file,
-      name: path.basename(file, path.extname(file)),
-      armModel: meta[file]?.model === 'classic' ? 'classic' : 'slim',
-    }));
+/** The label a clip already has: from its .intro file, or from the clip folder used before those. */
+function previousLabel(file, previous) {
+  if (previous) return previous.info.label;
+  const folder = path.join(file.slice(0, -'.intro'.length), 'clip.json');
+  return fs.existsSync(folder) ? JSON.parse(fs.readFileSync(folder, 'utf8')).label : undefined;
 }
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const routines = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'daily-intro-routines.json'), 'utf8')).routines;
 
-  const server = await createServer({ root: ROOT, logLevel: 'error', server: { port: PORT, strictPort: true } });
+  const server = await createServer({ root: ROOT, logLevel: 'error', server: { port: Number(args.port) }, cacheDir: path.join(ROOT, 'node_modules', '.vite-intros') });
   await server.listen();
+  const base = server.resolvedUrls.local[0];
   const browser = await puppeteer.launch({
     headless: 'new',
     args: ['--no-sandbox', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'],
   });
   try {
     const page = await browser.newPage();
-    await page.setViewport({ width: 1100, height: 900, deviceScaleFactor: 1 });
+    await page.setViewport({ width: 1400, height: 900, deviceScaleFactor: 1 });
     page.on('pageerror', (err) => console.error('[intro] page error:', err.message));
-    await page.goto(`http://localhost:${PORT}/#/studio`, { waitUntil: 'load' });
+    await page.goto(`${base}#/studio`, { waitUntil: 'load' });
     await page.waitForFunction(() => window.__introExport?.ready(), { timeout: 120_000 });
 
     if (args.durations) {
@@ -109,7 +101,9 @@ async function main() {
 
     const namesPath = path.join(path.dirname(args.out), 'names.json');
     const names = fs.existsSync(namesPath) ? JSON.parse(fs.readFileSync(namesPath, 'utf8')) : {};
-    const skins = readWardrobe(args.wardrobe).filter((s) => !args.only || s.name.includes(args.only));
+    const skins = introPaths
+      .readWardrobe(args.wardrobe)
+      .filter((s) => (!args.only || s.name.includes(args.only)) && (!args.skin || s.name === args.skin));
     if (skins.length === 0) throw new Error(`No skins found in ${args.wardrobe}`);
     const shared = routines.filter((r) => !r.outfit);
     let made = 0;
@@ -118,31 +112,31 @@ async function main() {
         ? routines.find((r) => r.id === args.routine)
         : routines.find((r) => r.outfit === skin.name) ?? shared[index % shared.length];
       if (!routine) throw new Error(args.routine ? `No routine "${args.routine}"` : 'No routine without an outfit to fall back on');
-      const routineKey = JSON.stringify([routine.steps, routine.camera ?? []]);
-      const clipDir = path.join(args.out, skin.name);
+      const { steps, camera = [], dancers } = routine;
+      const group = dancers?.count ? { dancers } : {};
+      const source = { type: 'blockygotchi-intro/1', routine: routine.id, armModel: skin.armModel, steps, camera, ...group };
       const skinBytes = fs.readFileSync(path.join(args.wardrobe, skin.file));
-      const clipJson = path.join(clipDir, 'clip.json');
-      const previous = fs.existsSync(clipJson) ? JSON.parse(fs.readFileSync(clipJson, 'utf8')) : null;
-      const label = names[skin.name] || previous?.label || outfitLabel(skin.name);
-      if (!args.force && previous && fs.existsSync(path.join(clipDir, 'skin.png'))
-        && fs.readFileSync(path.join(clipDir, 'skin.png')).equals(skinBytes)
-        && previous.routineKey === routineKey) {
-        if (previous.label !== label) fs.writeFileSync(clipJson, JSON.stringify({ ...previous, label }, null, 2));
+      const file = path.join(args.out, `${skin.name}.intro`);
+      const previous = fs.existsSync(file) ? readIntroFile(file) : null;
+      const label = names[skin.name] || previousLabel(file, previous) || outfitLabel(skin.name);
+      if (!args.force && previous?.skin?.equals(skinBytes) && JSON.stringify(previous.source) === JSON.stringify(source)) {
+        if (previous.info.label !== label) writeIntroFile(file, { ...previous, info: { ...previous.info, label } });
         console.log(`[intro] ${skin.name}: up to date ("${label}")`);
         continue;
       }
       const started = Date.now();
-      const result = await page.evaluate(
+      const { frames, ...size } = await page.evaluate(
         (options) => window.__introExport.render(options),
-        { skinUrl: `data:image/png;base64,${skinBytes.toString('base64')}`, armModel: skin.armModel, steps: routine.steps, camera: routine.camera ?? [], ...(args.lighting ? { lighting: args.lighting } : {}) }
+        { skinUrl: `data:image/png;base64,${skinBytes.toString('base64')}`, armModel: skin.armModel, steps, camera, ...group, ...(args.lighting ? { lighting: args.lighting } : {}) }
       );
-      fs.mkdirSync(clipDir, { recursive: true });
-      const { sheet, ...meta } = result;
-      fs.writeFileSync(path.join(clipDir, 'sheet.png'), Buffer.from(sheet.split(',')[1], 'base64'));
-      fs.writeFileSync(path.join(clipDir, 'skin.png'), skinBytes);
-      fs.writeFileSync(clipJson, JSON.stringify({ ...meta, routine: routine.id, armModel: skin.armModel, label, routineKey }, null, 2));
+      writeIntroFile(file, {
+        info: { label, ...size, generator: 'Blockygotchi' },
+        frames: frames.map((url) => repackPng(Buffer.from(url.split(',')[1], 'base64'))),
+        skin: skinBytes,
+        source,
+      });
       made++;
-      console.log(`[intro] ${skin.name} ("${label}"): ${routine.label}, ${meta.frameCount} frames, ${((Date.now() - started) / 1000).toFixed(1)}s`);
+      console.log(`[intro] ${skin.name} ("${label}"): ${routine.label}, ${frames.length} frames, ${((Date.now() - started) / 1000).toFixed(1)}s`);
     }
     console.log(`[intro] ${made} clip(s) written to ${args.out}`);
   } finally {
