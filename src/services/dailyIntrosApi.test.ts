@@ -6,17 +6,28 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
+import { pathToFileURL } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const { createDailyIntrosHandler, formatRoutines } = require('../../server/dailyIntrosApi.js');
 const paths = require('../../server/dailyIntroPaths.js');
 
+const introFile = () => import(pathToFileURL(path.join(process.cwd(), 'scripts', 'introFile.mjs')).href);
+/** Enough of a 64x64 PNG for the server to take it as a skin; `mark` makes each one different. */
+function skin(mark: number): Buffer {
+  const png = Buffer.alloc(40, mark);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(png);
+  png.writeUInt32BE(64, 16);
+  png.writeUInt32BE(64, 20);
+  return png;
+}
+const size = { width: 400, height: 600, fps: 16 };
 const step = { type: 'blend', layers: [{ name: 'waving', weight: 1, at: 0.5 }], duration: 1.5 };
 const intro = { id: 'blush', label: 'Blush: shy', outfit: 'blush-skin', steps: [step], camera: [{ t: 0, yaw: 10 }] };
 let root = '';
 let base = '';
 let server: http.Server;
-const recorded: string[] = [];
+const recorded: string[][] = [];
 
 const file = () => path.join(root, 'scripts', 'daily-intro-routines.json');
 const saved = () => JSON.parse(fs.readFileSync(file(), 'utf8')).routines;
@@ -28,13 +39,19 @@ before(async () => {
   const wardrobe = path.join(root, 'wardrobe');
   fs.mkdirSync(path.join(root, 'scripts'));
   fs.mkdirSync(wardrobe);
-  fs.writeFileSync(path.join(wardrobe, 'blush-skin.png'), 'png');
+  fs.writeFileSync(path.join(wardrobe, 'blush-skin.png'), skin(1));
   fs.writeFileSync(path.join(root, 'secret.png'), 'secret');
   fs.writeFileSync(file(), formatRoutines([{ id: 'sass', label: 'Sass', steps: [step] }]));
   const handler = createDailyIntrosHandler(root, {
     paths: { ...paths, WARDROBE_DIR: wardrobe, NAMES_FILE: path.join(root, 'names.json'), readWardrobe: () => paths.readWardrobe(wardrobe) },
-    record: async (_root: string, outfit: string) => {
-      recorded.push(outfit);
+    record: async (_root: string, args: string[]) => {
+      recorded.push(args);
+      if (args[0] === '--job') {
+        const { packIntro } = await introFile();
+        const job = JSON.parse(fs.readFileSync(args[1]!, 'utf8'));
+        const dancers = job.dancerFiles.map((f: string) => fs.readFileSync(f));
+        fs.writeFileSync(job.out, packIntro({ info: { ...size, label: job.label }, frames: [skin(0)], skin: fs.readFileSync(job.skinFile), dancers, source: job.source }));
+      }
       return { ok: true, output: '' };
     },
   });
@@ -86,9 +103,65 @@ test('backup dancers are kept', async () => {
 });
 
 test('only wardrobe skins are served and recorded', async () => {
-  assert.equal(await (await fetch(`${base}/skins/blush-skin.png`)).text(), 'png');
+  assert.deepEqual(Buffer.from(await (await fetch(`${base}/skins/blush-skin.png`)).arrayBuffer()), skin(1));
   assert.equal((await fetch(`${base}/skins/..%2Fsecret.png`)).status, 404);
   assert.equal((await post('/record', { outfit: 'nope' })).status, 404);
   assert.equal((await post('/record', { outfit: 'blush-skin' })).status, 200);
-  assert.deepEqual(recorded, ['blush-skin']);
+  assert.deepEqual(recorded, [['--skin', 'blush-skin', '--force']]);
+});
+
+const open = (body: Buffer | string, type = 'application/x-intro') =>
+  fetch(`${base}/open`, { method: 'POST', headers: { 'Content-Type': type }, body: new Uint8Array(Buffer.from(body)) });
+const source = { type: 'blockygotchi-intro/1', name: 'Blush: shy', armModel: 'slim', steps: [step], camera: [] };
+
+test('an exported file opens again as the same intro, on the same skins', async () => {
+  const dancers = { count: 1, formation: 'line', offsetSec: 0, skins: ['/api/daily-intros/skins/blush-skin.png'] };
+  const body = { label: 'Blush: shy', outfitLabel: 'Blush', skinPath: '/api/daily-intros/skins/blush-skin.png', armModel: 'classic', steps: [step], camera: [{ t: 0, yaw: 10 }], dancers };
+  const res = await post('/export', body);
+  assert.equal(res.status, 200);
+  const file = Buffer.from(await res.arrayBuffer());
+  assert.equal((await introFile()).unpackIntro(file).info.label, 'Blush');
+  const opened = await (await open(file)).json();
+  assert.equal(opened.skinPath, body.skinPath);
+  assert.equal(opened.armModel, 'classic');
+  assert.equal(opened.intro.label, 'Blush: shy');
+  assert.deepEqual([opened.intro.steps, opened.intro.camera, opened.intro.dancers], [[step], body.camera, dancers]);
+  assert.ok(!fs.existsSync(path.join(root, '.local')), 'known skins are not copied');
+});
+
+test('skins that are new here are kept once and can be used', async () => {
+  const { packIntro } = await introFile();
+  const file = packIntro({ info: { ...size, label: 'Moon Girl' }, frames: [skin(0)], skin: skin(7), dancers: [skin(8)], source: { ...source, dancers: { count: 1, formation: 'line', offsetSec: 0, skins: ['C:/elsewhere.png'] } } });
+  const first = await (await open(file)).json();
+  assert.match(first.skinPath, /^\/api\/daily-intros\/skins\/moon-girl-[0-9a-f]{8}\.png$/);
+  assert.deepEqual(await (await open(file)).json(), first);
+  const url = base.replace('/api/daily-intros', '');
+  assert.deepEqual(Buffer.from(await (await fetch(url + first.skinPath)).arrayBuffer()), skin(7));
+  assert.deepEqual(Buffer.from(await (await fetch(url + first.intro.dancers.skins[0])).arrayBuffer()), skin(8));
+  const { fromFiles } = await (await fetch(base)).json();
+  assert.deepEqual(fromFiles.map((s: { label: string }) => s.label).sort(), ['Moon Girl', 'Moon Girl backup 1']);
+  assert.equal((await post('', { ...first.intro, id: 'moon' })).status, 200);
+});
+
+test('files that can not be edited are refused and leave nothing behind', async () => {
+  const { packIntro } = await introFile();
+  const before = fs.readdirSync(path.join(root, '.local', 'intro-skins')).length;
+  const info = { ...size, label: 'X' };
+  const frames = [skin(0)];
+  const status = async (intro: object) => (await open(packIntro({ info, frames, ...intro }))).status;
+  assert.equal((await open('not a zip')).status, 400);
+  assert.equal((await open(packIntro({ info, frames, skin: skin(9), source }).subarray(0, 300))).status, 400);
+  assert.equal(await status({ skin: skin(9) }), 422);
+  assert.equal(await status({ source }), 400);
+  assert.equal(await status({ skin: Buffer.from('words'), source }), 400);
+  assert.equal(await status({ skin: skin(9), source: { ...source, steps: [{ type: 'blend', layers: [{ name: '../x', weight: 1 }], duration: 1 }] } }), 400);
+  assert.equal(await status({ skin: skin(9), source: { ...source, dancers: { count: 1, formation: 'line', offsetSec: 0 } } }), 400);
+  assert.equal((await open(packIntro({ info, frames, skin: skin(9), source }), 'text/plain')).status, 415);
+  assert.equal(fs.readdirSync(path.join(root, '.local', 'intro-skins')).length, before);
+});
+
+test('exporting needs skins that exist', async () => {
+  const body = { label: 'X', outfitLabel: 'X', armModel: 'slim', steps: [step] };
+  assert.equal((await post('/export', { ...body, skinPath: '/api/daily-intros/skins/nope.png' })).status, 404);
+  assert.equal((await post('/export', { ...body, skinPath: '/wardrobe/skins/../../secret.png' })).status, 400);
 });

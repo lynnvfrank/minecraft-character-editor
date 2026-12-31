@@ -36,6 +36,19 @@ export type DailyIntro = {
 /** An outfit in the Daily Dress wardrobe. */
 export type IntroOutfit = { name: string; label: string; armModel: 'slim' | 'classic' };
 
+/** What the editor's server has: saved intros, Daily Dress outfits, and skins from opened files. */
+export type IntroLists = { intros: DailyIntro[]; outfits: IntroOutfit[]; fromFiles: IntroOutfit[] };
+
+/** An intro taken from an .intro file, with the skin its lead wears. */
+export type OpenedIntro = { intro: DailyIntro; skinPath: string; armModel: IntroOutfit['armModel'] };
+
+/** What goes into an .intro file; `outfitLabel` is the name shown under the dance. */
+export type IntroExport = Pick<DailyIntro, 'label' | 'steps' | 'camera' | 'dancers'> & {
+  skinPath: string;
+  armModel: IntroOutfit['armModel'];
+  outfitLabel: string;
+};
+
 const OUTFIT_SKINS = '/api/daily-intros/skins/';
 const SKIN_PATH = /^\/(?:wardrobe\/skins|api\/daily-intros\/skins)\/([A-Za-z0-9_.-]+)\.png$/;
 

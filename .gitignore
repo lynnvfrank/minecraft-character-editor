@@ -18,5 +18,7 @@ public/wardrobe/skins/previews/
 .cursor/
 .foundry/
 .claude/settings.local.json
+# Skins that came inside opened .intro files (other people's designs, never committed)
+.local/
 # Armor textures copied from the local Minecraft jar (Mojang assets, never committed)
 public/armor/

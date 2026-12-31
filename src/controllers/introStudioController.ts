@@ -1,7 +1,8 @@
 /**
  * The studio's intro editor (`#/studio`, dev server only): opens a Daily Intro into the studio
  * (its skin on the lead, its steps in the Routine section, its camera moves and backup dancers),
- * and saves the changed version for whichever outfit the lead wears. ui/studioIntrosPanel.ts is
+ * and saves the changed version for whichever outfit the lead wears. Whole intros also travel as
+ * .intro files, opened from and exported to disk. ui/studioIntrosPanel.ts is
  * its panel; the routine itself stays in the studio panel, reached through `routine`.
  */
 import { createSubscribable, type Unsubscribe } from '../lib/subscribable';
@@ -16,7 +17,10 @@ import {
   relabelIntro,
   type DailyIntro,
   type IntroCameraKey,
+  type IntroExport,
+  type IntroLists,
   type IntroOutfit,
+  type OpenedIntro,
 } from '../domain/dailyIntro';
 import type { GroupDanceSettings, StageOffset } from '../domain/groupDance';
 import type { SkinEntry } from '../domain';
@@ -25,9 +29,11 @@ import type { RoutinePlayOptions } from './studioController';
 
 export type IntroStudioDeps = {
   api: {
-    fetchIntros: () => Promise<{ intros: DailyIntro[]; outfits: IntroOutfit[] }>;
+    fetchIntros: () => Promise<IntroLists>;
     saveIntro: (intro: DailyIntro) => Promise<DailyIntro>;
     recordIntro: (outfit: string) => Promise<void>;
+    openIntroFile: (file: Blob) => Promise<OpenedIntro>;
+    exportIntroFile: (intro: IntroExport) => Promise<Blob>;
   };
   studio: {
     lookThrough: (keys: readonly IntroCameraKey[], t: number, center: StageOffset) => void;
@@ -49,8 +55,9 @@ export type IntroStudioDeps = {
     /** Skins of the dancers on stage, in formation order. */
     skins: () => string[];
   };
-  /** Put a skin on the lead; null arms means work them out from the skin. */
-  dress: (skinPath: string, armModel: ArmModel | null) => Promise<void>;
+  /** Put a skin on the lead; null arms means work them out from the skin. Gives the arms it got. */
+  dress: (skinPath: string, armModel: ArmModel | null) => Promise<ArmModel>;
+  download: (fileName: string, file: Blob) => void;
   getLibrarySkins: () => readonly SkinEntry[];
   stopTurntable: () => void;
 };
@@ -58,6 +65,8 @@ export type IntroStudioDeps = {
 export type IntroStudioSnapshot = {
   intros: readonly DailyIntro[];
   outfits: readonly IntroOutfit[];
+  /** Skins that came inside opened .intro files. */
+  fromFiles: readonly IntroOutfit[];
   librarySkins: readonly SkinEntry[];
   /** The intro that was opened, or null. */
   openId: string | null;
@@ -71,7 +80,7 @@ export type IntroStudioSnapshot = {
   /** What saving writes to: the lead's outfit and the intro it has now. */
   target: { outfit: string; label: string; inDailyDress: boolean; existing: DailyIntro | null } | null;
   dirty: boolean;
-  busy: 'loading' | 'saving' | 'recording' | null;
+  busy: 'loading' | 'saving' | 'recording' | 'exporting' | null;
   message: string;
   length: number;
 };
@@ -82,9 +91,11 @@ export function createIntroStudioController(deps: IntroStudioDeps) {
   const slice = createSubscribable();
   let intros: DailyIntro[] = [];
   let outfits: IntroOutfit[] = [];
+  let fromFiles: IntroOutfit[] = [];
   let openId: string | null = null;
   let label = '';
   let skinPath: string | null = null;
+  let armModel: ArmModel = 'slim';
   let camera: (IntroCameraKey & Shot)[] = [];
   let useCamera = true;
   let cast: (string | null)[] = [];
@@ -95,7 +106,7 @@ export function createIntroStudioController(deps: IntroStudioDeps) {
   let opening = false;
 
   const labelOf = (outfit: string) =>
-    outfits.find((o) => o.name === outfit)?.label ??
+    [...outfits, ...fromFiles].find((o) => o.name === outfit)?.label ??
     deps.getLibrarySkins().find((s) => outfitNameOf(s.path) === outfit)?.label ??
     outfit;
   const center = () => introStageCenter(deps.dancers.getSettings());
@@ -138,11 +149,53 @@ export function createIntroStudioController(deps: IntroStudioDeps) {
     return ok;
   }
 
+  async function loadLists(): Promise<void> {
+    ({ intros, outfits, fromFiles } = await deps.api.fetchIntros());
+  }
+
   async function dressLead(path: string): Promise<void> {
-    const outfit = outfits.find((o) => outfitSkinPath(o.name) === path);
+    const outfit = [...outfits, ...fromFiles].find((o) => outfitSkinPath(o.name) === path);
     deps.studio.stopRoutine();
-    await deps.dress(path, outfit?.armModel ?? null);
+    armModel = await deps.dress(path, outfit?.armModel ?? null);
     skinPath = path;
+  }
+
+  /** Put an intro on stage: its skin on the lead, its steps, camera and dancers. */
+  async function stage(intro: DailyIntro, path: string | undefined): Promise<void> {
+    opening = true;
+    try {
+      if (path) await dressLead(path);
+      deps.stopTurntable();
+      label = intro.label;
+      camera = fillShots(intro.camera ?? []);
+      cast = [...(intro.dancers?.skins ?? [])];
+      deps.dancers.setSettings(intro.dancers ?? { count: 0 });
+      deps.routine.set(toRoutineSteps(intro.steps));
+    } finally {
+      opening = false;
+    }
+  }
+
+  /** The lead's outfit when there is something to save or export; otherwise says what is missing. */
+  function readyTarget(): NonNullable<IntroStudioSnapshot['target']> | null {
+    const to = target();
+    if (to && hasBlend(deps.routine.get())) return to;
+    message = to ? 'Add a step with a move first.' : 'Pick a dancer first.';
+    slice.notify();
+    return null;
+  }
+
+  /** What is on stage, as an intro is saved. */
+  function onStage(fallbackLabel: string): Pick<DailyIntro, 'label' | 'steps' | 'camera' | 'dancers'> {
+    const settings = deps.dancers.getSettings();
+    const skins = Array.from({ length: settings.count }, (_, i) => cast[i] ?? deps.dancers.skins()[i]);
+    if (skins.some((s) => !s || !outfitNameOf(s))) throw new Error('the backup dancers are still loading');
+    return {
+      label: label.trim() || fallbackLabel,
+      steps: toSavedSteps(deps.routine.get()),
+      ...(camera.length ? { camera } : {}),
+      ...(settings.count > 0 ? { dancers: { ...settings, skins: skins as string[] } } : {}),
+    };
   }
 
   return {
@@ -150,6 +203,7 @@ export function createIntroStudioController(deps: IntroStudioDeps) {
     getSnapshot: (): IntroStudioSnapshot => ({
       intros,
       outfits,
+      fromFiles,
       librarySkins: deps.getLibrarySkins(),
       openId,
       label,
@@ -168,7 +222,7 @@ export function createIntroStudioController(deps: IntroStudioDeps) {
 
     load(): Promise<boolean> {
       return run('loading', 'Loading intros…', async () => {
-        ({ intros, outfits } = await deps.api.fetchIntros());
+        await loadLists();
         return '';
       });
     },
@@ -178,26 +232,37 @@ export function createIntroStudioController(deps: IntroStudioDeps) {
       const intro = intros.find((i) => i.id === id);
       if (!intro) return Promise.resolve(false);
       return run('loading', `Opening ${intro.label}…`, async () => {
-        opening = true;
-        try {
-          if (intro.outfit) {
-            const known = outfits.some((o) => o.name === intro.outfit);
-            const library = deps.getLibrarySkins().find((s) => outfitNameOf(s.path) === intro.outfit);
-            const path = known ? outfitSkinPath(intro.outfit) : library?.path;
-            if (path) await dressLead(path);
-          }
-          deps.stopTurntable();
-          openId = id;
-          label = intro.label;
-          camera = fillShots(intro.camera ?? []);
-          cast = [...(intro.dancers?.skins ?? [])];
-          deps.dancers.setSettings(intro.dancers ?? { count: 0 });
-          deps.routine.set(toRoutineSteps(intro.steps));
-          dirty = false;
-        } finally {
-          opening = false;
-        }
+        const named = [...outfits, ...fromFiles].some((o) => o.name === intro.outfit);
+        const library = deps.getLibrarySkins().find((s) => intro.outfit && outfitNameOf(s.path) === intro.outfit);
+        await stage(intro, intro.outfit && named ? outfitSkinPath(intro.outfit) : library?.path);
+        openId = id;
+        dirty = false;
         return '';
+      });
+    },
+
+    /** Put an intro from an .intro file on stage. It is not saved here until Save is pressed. */
+    openFile(file: Blob): Promise<boolean> {
+      return run('loading', 'Opening the file…', async () => {
+        const opened = await deps.api.openIntroFile(file);
+        await loadLists();
+        await stage(opened.intro, opened.skinPath);
+        openId = null;
+        dirty = true;
+        return `${opened.intro.label} is open. Save it to keep it here.`;
+      });
+    },
+
+    /** Record what is on stage, saved or not, into an .intro file to keep or share. */
+    exportFile(): Promise<boolean> {
+      const to = readyTarget();
+      const path = skinPath;
+      if (!to || !path) return Promise.resolve(false);
+      return run('exporting', `Making the file for ${to.label}… this takes a little while.`, async () => {
+        const file = await deps.api.exportIntroFile({ ...onStage(to.label), skinPath: path, armModel, outfitLabel: to.label });
+        const fileName = `${to.label.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || 'intro'}.intro`;
+        deps.download(fileName, file);
+        return `${fileName} is in your downloads. It holds the skins too, so check you may share them.`;
       });
     },
 
@@ -273,30 +338,16 @@ export function createIntroStudioController(deps: IntroStudioDeps) {
 
     /** Save what is on stage as the intro of the outfit the lead wears. */
     save(): Promise<boolean> {
-      const to = target();
-      const steps = deps.routine.get();
-      if (!to || !hasBlend(steps)) {
-        message = to ? 'Add a step with a move first.' : 'Pick a dancer first.';
-        slice.notify();
-        return Promise.resolve(false);
-      }
+      const to = readyTarget();
+      if (!to) return Promise.resolve(false);
       return run('saving', 'Saving…', async () => {
-        const settings = deps.dancers.getSettings();
-        const skins = Array.from({ length: settings.count }, (_, i) => cast[i] ?? deps.dancers.skins()[i]);
-        if (skins.some((s) => !s || !outfitNameOf(s))) throw new Error('the backup dancers are still loading');
-        const name = label.trim() || to.label;
-        const saved = await deps.api.saveIntro({
-          id: to.existing?.id ?? newIntroId(to.label, intros.map((i) => i.id)),
-          label: name,
-          outfit: to.outfit,
-          steps: toSavedSteps(steps),
-          ...(camera.length ? { camera } : {}),
-          ...(settings.count > 0 ? { dancers: { ...settings, skins: skins as string[] } } : {}),
-        });
-        ({ intros, outfits } = await deps.api.fetchIntros());
+        const intro = onStage(to.label);
+        const id = to.existing?.id ?? newIntroId(to.label, intros.map((i) => i.id));
+        const saved = await deps.api.saveIntro({ id, outfit: to.outfit, ...intro });
+        await loadLists();
         openId = saved.id;
         label = saved.label;
-        cast = skins as string[];
+        cast = [...(saved.dancers?.skins ?? [])];
         dirty = false;
         return to.inDailyDress ? `Saved for ${to.label}. Record it to see it in the game.` : `Saved for ${to.label}.`;
       });

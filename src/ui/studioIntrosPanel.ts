@@ -1,6 +1,7 @@
 /**
  * "Intros" section of the dance studio (`#/studio`, dev server only): open a Daily Intro, put it
- * on another outfit, frame its camera shots, cast its backup dancers, then save and record it.
+ * on another outfit, frame its camera shots, cast its backup dancers, then save and record it, or
+ * open and export it as an .intro file.
  * The steps are edited in the Routine section. Everything it shows comes from
  * controllers/introStudioController.ts.
  */
@@ -14,6 +15,7 @@ export type StudioIntrosApi = {
   getSnapshot: () => {
     intros: readonly DailyIntro[];
     outfits: readonly IntroOutfit[];
+    fromFiles: readonly IntroOutfit[];
     librarySkins: readonly { path: string; label: string }[];
     openId: string | null;
     label: string;
@@ -30,6 +32,8 @@ export type StudioIntrosApi = {
   };
   subscribe: (listener: () => void) => () => void;
   open: (id: string) => Promise<boolean>;
+  openFile: (file: Blob) => Promise<boolean>;
+  exportFile: () => Promise<boolean>;
   wear: (path: string) => Promise<boolean>;
   setLabel: (label: string) => void;
   setUseCamera: (on: boolean) => void;
@@ -77,7 +81,8 @@ export function createStudioIntrosPanel(deps: { mount: HTMLElement | null; intro
     summary: () => {
       const s = intros.getSnapshot();
       const open = s.intros.find((i) => i.id === s.openId);
-      return open ? `${open.label}${s.dirty ? ' (changed)' : ''}` : `${s.intros.length} saved`;
+      if (!open) return s.label ? `${s.label} (not saved)` : `${s.intros.length} saved`;
+      return `${open.label}${s.dirty ? ' (changed)' : ''}`;
     },
   });
 
@@ -126,8 +131,23 @@ export function createStudioIntrosPanel(deps: { mount: HTMLElement | null; intro
   saveBtn.id = 'studio-intro-save';
   const recordBtn = button('Record for game', '', () => void intros.record());
   recordBtn.id = 'studio-intro-record';
+  const filePicker = el('input');
+  filePicker.type = 'file';
+  filePicker.accept = '.intro';
+  filePicker.id = 'studio-intro-file';
+  filePicker.hidden = true;
+  filePicker.addEventListener('change', () => {
+    const file = filePicker.files?.[0];
+    // Cleared so picking the same file again still counts as a change.
+    filePicker.value = '';
+    if (file) void intros.openFile(file);
+  });
+  const openFileBtn = button('Open file…', 'Open an .intro file from this computer', () => filePicker.click());
+  openFileBtn.id = 'studio-intro-open-file';
+  const exportBtn = button('Export file', 'Make an .intro file to keep or share', () => void intros.exportFile());
+  exportBtn.id = 'studio-intro-export';
   const actions = el('div', 'studio-row studio-intros-actions');
-  actions.append(playBtn, saveBtn, recordBtn);
+  actions.append(playBtn, saveBtn, recordBtn, openFileBtn, exportBtn, filePicker);
   const hint = el('p', 'studio-hint');
   hint.setAttribute('role', 'status');
 
@@ -159,7 +179,7 @@ export function createStudioIntrosPanel(deps: { mount: HTMLElement | null; intro
   let listedFor = '';
   function renderLists(): void {
     const s = intros.getSnapshot();
-    const key = JSON.stringify([s.intros.map((i) => [i.id, i.label, i.outfit]), s.outfits, s.librarySkins.length]);
+    const key = JSON.stringify([s.intros.map((i) => [i.id, i.label, i.outfit]), s.outfits, s.fromFiles, s.librarySkins.length]);
     if (key === listedFor) return;
     listedFor = key;
     const introOption = (i: DailyIntro) => new Option(i.label, i.id);
@@ -168,8 +188,10 @@ export function createStudioIntrosPanel(deps: { mount: HTMLElement | null; intro
       group('Made for an outfit', s.intros.filter((i) => i.outfit).map(introOption)),
       group('For any outfit', s.intros.filter((i) => !i.outfit).map(introOption))
     );
+    const fileSkins = s.fromFiles.map((o) => [o.label, outfitSkinPath(o.name)] as const);
     const skins = () => [
       group('Daily Dress', s.outfits.map((o) => new Option(o.label, outfitSkinPath(o.name)))),
+      ...(fileSkins.length ? [group('From files', fileSkins.map(([label, path]) => new Option(label, path)))] : []),
       group('Library', s.librarySkins.map((o) => new Option(o.label, o.path))),
     ];
     skinSel.replaceChildren(new Option('Pick a skin…', ''), ...skins());
@@ -216,9 +238,10 @@ export function createStudioIntrosPanel(deps: { mount: HTMLElement | null; intro
     renderShots(s.camera, s.length);
 
     const busy = s.busy !== null;
-    for (const control of [openSel, skinSel, saveBtn, playBtn]) control.disabled = busy;
+    for (const control of [openSel, skinSel, saveBtn, playBtn, openFileBtn, exportBtn]) control.disabled = busy;
     playBtn.disabled ||= s.length === 0;
     saveBtn.disabled ||= !s.target || s.length === 0;
+    exportBtn.disabled ||= !s.target || s.length === 0;
     saveBtn.textContent = !s.target ? 'Save' : confirming ? `Replace ${s.target.label}’s intro?` : `Save for ${s.target.label}`;
     recordBtn.disabled = busy || s.dirty || !s.target?.existing || !s.target.inDailyDress;
     recordBtn.title =

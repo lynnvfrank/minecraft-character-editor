@@ -20,6 +20,9 @@
  *
  * Usage: node scripts/export-daily-intros.mjs [--wardrobe <dir>] [--out <dir>] [--only <text>]
  *        [--skin <name>] [--routine <id>] [--port <number>] [--durations] [--force]
+ *
+ * With --job <file> it records one intro the studio wants to export instead: the JSON file says
+ * which skin files, steps, camera and dancers to use and where to write the .intro file.
  */
 
 import fs from 'node:fs';
@@ -28,6 +31,7 @@ import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer';
 import { createServer } from 'vite';
 import introPaths from '../server/dailyIntroPaths.js';
+import introSkins from '../server/introSkins.js';
 import { readIntroFile, writeIntroFile } from './introFile.mjs';
 import { repackPng } from './repackPng.mjs';
 
@@ -41,6 +45,7 @@ function parseArgs(argv) {
     skin: null,
     port: '5209',
     routine: null,
+    job: null,
     lighting: null,
     durations: false,
     force: false,
@@ -49,7 +54,7 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a === '--durations') args.durations = true;
     else if (a === '--force') args.force = true;
-    else if (a === '--wardrobe' || a === '--out' || a === '--only' || a === '--skin' || a === '--port' || a === '--routine' || a === '--lighting') args[a.slice(2)] = argv[++i];
+    else if (a === '--wardrobe' || a === '--out' || a === '--only' || a === '--skin' || a === '--port' || a === '--routine' || a === '--job' || a === '--lighting') args[a.slice(2)] = argv[++i];
     else throw new Error(`Unknown option ${a}`);
   }
   return args;
@@ -76,6 +81,25 @@ function previousLabel(file, previous) {
   return fs.existsSync(folder) ? JSON.parse(fs.readFileSync(folder, 'utf8')).label : undefined;
 }
 
+/**
+ * Record one intro in the open studio. `dancerSkins` are the backup dancers' PNGs, carried in the
+ * file so the intro also opens on another computer.
+ */
+async function recordIntro(page, { label, skin, armModel, dancerSkins, source, lighting }) {
+  const { steps, camera, dancers } = source;
+  const { frames, ...size } = await page.evaluate(
+    (options) => window.__introExport.render(options),
+    { skinUrl: `data:image/png;base64,${skin.toString('base64')}`, armModel, steps, camera, ...(dancers ? { dancers } : {}), ...(lighting ? { lighting } : {}) }
+  );
+  return {
+    info: { label, ...size, generator: 'Blockygotchi' },
+    frames: frames.map((url) => repackPng(Buffer.from(url.split(',')[1], 'base64'))),
+    skin,
+    dancers: dancerSkins,
+    source,
+  };
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const routines = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'daily-intro-routines.json'), 'utf8')).routines;
@@ -99,6 +123,15 @@ async function main() {
       return;
     }
 
+    if (args.job) {
+      const { out, skinFile, dancerFiles, ...job } = JSON.parse(fs.readFileSync(args.job, 'utf8'));
+      const dancerSkins = dancerFiles.map((file) => fs.readFileSync(file));
+      writeIntroFile(out, await recordIntro(page, { ...job, skin: fs.readFileSync(skinFile), dancerSkins }));
+      console.log(`[intro] ${job.label} written`);
+      return;
+    }
+
+    const allSkins = introSkins.createIntroSkins(ROOT, introPaths);
     const namesPath = path.join(path.dirname(args.out), 'names.json');
     const names = fs.existsSync(namesPath) ? JSON.parse(fs.readFileSync(namesPath, 'utf8')) : {};
     const skins = introPaths
@@ -125,18 +158,15 @@ async function main() {
         continue;
       }
       const started = Date.now();
-      const { frames, ...size } = await page.evaluate(
-        (options) => window.__introExport.render(options),
-        { skinUrl: `data:image/png;base64,${skinBytes.toString('base64')}`, armModel: skin.armModel, steps, camera, ...group, ...(args.lighting ? { lighting: args.lighting } : {}) }
-      );
-      writeIntroFile(file, {
-        info: { label, ...size, generator: 'Blockygotchi' },
-        frames: frames.map((url) => repackPng(Buffer.from(url.split(',')[1], 'base64'))),
-        skin: skinBytes,
-        source,
+      const dancerSkins = (group.dancers?.skins ?? []).map((skinPath) => {
+        const dancer = allSkins.fileOf(skinPath);
+        if (!dancer) throw new Error(`No skin for the backup dancer ${skinPath}`);
+        return fs.readFileSync(dancer);
       });
+      const intro = await recordIntro(page, { label, skin: skinBytes, armModel: skin.armModel, dancerSkins, source, lighting: args.lighting });
+      writeIntroFile(file, intro);
       made++;
-      console.log(`[intro] ${skin.name} ("${label}"): ${routine.label}, ${frames.length} frames, ${((Date.now() - started) / 1000).toFixed(1)}s`);
+      console.log(`[intro] ${skin.name} ("${label}"): ${routine.label}, ${intro.frames.length} frames, ${((Date.now() - started) / 1000).toFixed(1)}s`);
     }
     console.log(`[intro] ${made} clip(s) written to ${args.out}`);
   } finally {

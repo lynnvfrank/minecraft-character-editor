@@ -1,6 +1,6 @@
 /**
  * Reads and writes .intro files (docs/intro-clip-format.md): a zip with intro.json, one PNG per
- * frame, and optionally the skin and the editable source. PNGs are already compressed, so every
+ * frame, and optionally the skin, the backup dancers' skins and the editable source. PNGs are already compressed, so every
  * entry is stored as it is.
  */
 import fs from 'node:fs';
@@ -11,6 +11,8 @@ const FORMAT = 'intro-clip/1';
 const LOCAL = 0x04034b50;
 const CENTRAL = 0x02014b50;
 const END = 0x06054b50;
+/** Most a single entry may unpack to, so a small file cannot fill the memory. */
+const MAX_ENTRY = 32 * 1024 * 1024;
 /** 1 January 1980, so the same clip always makes the same file. */
 const DOS_DATE = 0x21;
 
@@ -63,16 +65,17 @@ function unzip(buffer) {
     const local = buffer.readUInt32LE(at + 42);
     const data = local + 30 + buffer.readUInt16LE(local + 26) + buffer.readUInt16LE(local + 28);
     const packed = buffer.subarray(data, data + size);
-    entries.set(name, method === 8 ? zlib.inflateRawSync(packed) : packed);
+    entries.set(name, method === 8 ? zlib.inflateRawSync(packed, { maxOutputLength: MAX_ENTRY }) : packed);
     at += 46 + nameLength + buffer.readUInt16LE(at + 30) + buffer.readUInt16LE(at + 32);
   }
   return entries;
 }
 
 const frameName = (i) => `frames/${String(i).padStart(4, '0')}.png`;
+const dancerName = (i) => `dancers/${i}.png`;
 
 /** `info` is intro.json without `format`, `frameCount` and the pointer to the source. */
-export function packIntro({ info, frames, skin, source }) {
+export function packIntro({ info, frames, skin, dancers = [], source }) {
   const json = {
     format: FORMAT,
     ...info,
@@ -82,6 +85,7 @@ export function packIntro({ info, frames, skin, source }) {
   return zip([
     ['intro.json', Buffer.from(JSON.stringify(json, null, 2))],
     ...(skin ? [['skin.png', skin]] : []),
+    ...dancers.map((png, i) => [dancerName(i), png]),
     ...(source ? [['source.json', Buffer.from(JSON.stringify(source, null, 2))]] : []),
     ...frames.map((png, i) => [frameName(i), png]),
   ]);
@@ -96,8 +100,10 @@ export function unpackIntro(buffer) {
     if (!png) throw new Error(`No ${frameName(i)}`);
     return png;
   });
+  const dancers = [];
+  while (entries.has(dancerName(dancers.length))) dancers.push(entries.get(dancerName(dancers.length)));
   const sourceBytes = source && entries.get(source.file);
-  return { info, frames, skin: entries.get('skin.png') ?? null, source: sourceBytes ? JSON.parse(sourceBytes.toString('utf8')) : null };
+  return { info, frames, skin: entries.get('skin.png') ?? null, dancers, source: sourceBytes ? JSON.parse(sourceBytes.toString('utf8')) : null };
 }
 
 export const readIntroFile = (file) => unpackIntro(fs.readFileSync(file));

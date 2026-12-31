@@ -52,6 +52,7 @@ A clip is a zip named `<name>.intro`:
 intro.json        what it is and how to play it
 frames/0000.png   one PNG per frame, transparent, all the same size
 skin.png          optional: the outfit it belongs to
+dancers/0.png     optional: skins of the backup dancers, numbered from 0
 source.json       optional: the editable version, for the tool that made it
 ```
 
@@ -106,9 +107,23 @@ this computer, the editor's dev server already has:
 - `GET /api/daily-intros`: every editable intro, and the outfits.
 - `POST /api/daily-intros`: save one (checked before it is written).
 - `POST /api/daily-intros/record` with `{"outfit": "<name>"}`: record it.
+- `POST /api/daily-intros/export` with an intro plus `skinPath`, `armModel` and `outfitLabel`: get
+  its `.intro` file back.
+- `POST /api/daily-intros/open` with a file as `application/x-intro`: get its steps, camera, dancers
+  and skin paths back.
+
+## Opening and exporting in the Studio
+
+The Studio's Intros section (dev server only) has both:
+
+- **Export file** records what is on stage, saved or not, and downloads it with every skin inside.
+- **Open file** brings back the steps, camera, dancers and skins. A skin this computer already has is
+  recognised by its bytes; others are kept in `.local/intro-skins`, which git ignores. Nothing joins
+  the saved intros until Save is pressed.
+- Only files whose source is `blockygotchi-intro/1` can be edited. A clip from another tool still
+  plays in the game when it is put in `config/daily-intro/clips`.
 
 ## Not built yet
 
-1. Opening and exporting `.intro` files in the Studio.
-2. A timeline in the Studio: steps, camera shots and dancers on one ruler, with a playhead to drag.
-3. Animated PNG in and out.
+1. A timeline in the Studio: steps, camera shots and dancers on one ruler, with a playhead to drag.
+2. Animated PNG in and out.

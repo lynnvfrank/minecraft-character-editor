@@ -1,18 +1,32 @@
 /**
  * Dev-only endpoints behind the studio's "Intros" section:
- * GET  /api/daily-intros                  → { intros, outfits }
- * GET  /api/daily-intros/skins/NAME.png   → an outfit's skin from the Daily Dress wardrobe
+ * GET  /api/daily-intros                  → { intros, outfits, fromFiles }
+ * GET  /api/daily-intros/skins/NAME.png   → a skin from the Daily Dress wardrobe or an opened file
  * POST /api/daily-intros                  (one intro as JSON) → saved in scripts/daily-intro-routines.json
  * POST /api/daily-intros/record           ({ outfit }) → records that outfit's clip for the game
+ * POST /api/daily-intros/export           (an intro with skinPath, armModel, outfitLabel) → an .intro file
+ * POST /api/daily-intros/open             (an .intro file, as application/x-intro) → { intro, skinPath, armModel }
  *
- * Like the skin tags endpoint, it answers only this computer and only takes JSON.
+ * Like the skin tags endpoint, it answers only this computer and only takes content types that a
+ * page from another site cannot send without asking.
  */
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 const defaultPaths = require('./dailyIntroPaths.js');
+const { createIntroSkins, isSkin, OUTFIT_URL } = require('./introSkins.js');
 
 const MAX_BODY = 64 * 1024;
+const MAX_FILE = 256 * 1024 * 1024;
+const SOURCE_TYPE = 'blockygotchi-intro/1';
+/** Something the person can act on, with the status to answer. */
+class Refusal extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const NAME = /^[A-Za-z0-9_.-]{1,160}$/;
 const CLIP = /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/i;
@@ -95,9 +109,9 @@ function formatRoutines(routines) {
   return `{\n  "routines": [\n${blocks.join(',\n')}\n  ]\n}\n`;
 }
 
-function runRecorder(root, outfit) {
+function runRecorder(root, args) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [path.join(root, 'scripts', 'export-daily-intros.mjs'), '--skin', outfit, '--force'], {
+    const child = spawn(process.execPath, [path.join(root, 'scripts', 'export-daily-intros.mjs'), ...args], {
       cwd: root,
       windowsHide: true,
     });
@@ -114,6 +128,7 @@ function runRecorder(root, outfit) {
 
 function createDailyIntrosHandler(root, { paths = defaultPaths, record = runRecorder } = {}) {
   const routinesFile = path.join(root, 'scripts', 'daily-intro-routines.json');
+  const skins = createIntroSkins(root, paths);
   const readRoutines = () => JSON.parse(fs.readFileSync(routinesFile, 'utf8')).routines;
   let recording = false;
 
@@ -122,17 +137,93 @@ function createDailyIntrosHandler(root, { paths = defaultPaths, record = runReco
     res.end(JSON.stringify(body));
   }
 
-  async function readBody(req) {
-    let text = '';
+  /** The whole request body, or null when it is larger than the limit. */
+  async function readBytes(req, limit) {
+    const chunks = [];
+    let size = 0;
     for await (const chunk of req) {
-      text += chunk;
-      if (text.length > MAX_BODY) return null;
+      size += chunk.length;
+      if (size > limit) return null;
+      chunks.push(chunk);
     }
+    return Buffer.concat(chunks);
+  }
+
+  async function readBody(req) {
     try {
-      return JSON.parse(text);
+      return JSON.parse((await readBytes(req, MAX_BODY)).toString('utf8'));
     } catch {
       return null;
     }
+  }
+
+  /** One recording at a time: each one runs its own browser. */
+  async function recordAlone(args) {
+    if (recording) throw new Refusal(409, 'Another intro is being recorded');
+    recording = true;
+    try {
+      const { ok, output } = await record(root, args);
+      if (!ok) {
+        console.error(output);
+        throw new Refusal(500, 'The recording failed');
+      }
+    } finally {
+      recording = false;
+    }
+  }
+
+  /** Record an intro as it stands in the studio, saved or not, into an .intro file. */
+  async function exportFile(body) {
+    const outfit = SKIN_PATH.test(body.skinPath) ? path.basename(body.skinPath, '.png') : '';
+    const intro = cleanIntro({ ...body, id: 'export', outfit });
+    const label = typeof body.outfitLabel === 'string' ? body.outfitLabel.trim().slice(0, 80) : '';
+    if (!intro || !label) throw new Refusal(400, 'Not a valid intro');
+    const files = [body.skinPath, ...(intro.dancers?.skins ?? [])].map(skins.fileOf);
+    if (files.includes(null)) throw new Refusal(404, 'One of the skins is missing');
+    const [skinFile, ...dancerFiles] = files;
+    const armModel = body.armModel === 'classic' ? 'classic' : 'slim';
+    const { steps, camera = [], dancers } = intro;
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), 'intro-export-'));
+    try {
+      const out = path.join(work, 'clip.intro');
+      const job = path.join(work, 'job.json');
+      const source = { type: SOURCE_TYPE, name: intro.label, armModel, steps, camera, ...(dancers ? { dancers } : {}) };
+      fs.writeFileSync(job, JSON.stringify({ out, label, armModel, skinFile, dancerFiles, source }));
+      await recordAlone(['--job', job]);
+      return fs.readFileSync(out);
+    } finally {
+      fs.rmSync(work, { recursive: true, force: true });
+    }
+  }
+
+  /** Take an .intro file apart: its skins are kept here if they are new, its steps go to the studio. */
+  async function openFile(bytes) {
+    const { unpackIntro } = await import('../scripts/introFile.mjs');
+    let file;
+    try {
+      file = unpackIntro(bytes);
+    } catch {
+      throw new Refusal(400, 'This is not an intro file, or it is damaged');
+    }
+    const { info, source, skin, dancers } = file;
+    if (source?.type !== SOURCE_TYPE) {
+      throw new Refusal(422, "This intro was made with another tool, so it has no steps to edit. It still plays in the game from the clips folder");
+    }
+    const placeholders = dancers.map((_, i) => `${OUTFIT_URL}dancer-${i}.png`);
+    const intro = cleanIntro({
+      id: 'opened',
+      label: source.name ?? info.label,
+      outfit: 'opened',
+      steps: source.steps,
+      camera: source.camera,
+      ...(source.dancers ? { dancers: { ...source.dancers, skins: placeholders } } : {}),
+    });
+    if (!intro || !skin || ![skin, ...dancers].every(isSkin)) throw new Refusal(400, 'Something in this intro file is missing or broken');
+    const armModel = source.armModel === 'classic' ? 'classic' : 'slim';
+    const label = typeof info.label === 'string' && info.label.trim() ? info.label.trim().slice(0, 80) : intro.label;
+    const skinPath = skins.keep(skin, label, armModel);
+    if (intro.dancers) intro.dancers.skins = dancers.map((png, i) => skins.keep(png, `${label} backup ${i + 1}`, 'slim'));
+    return { intro: { ...intro, outfit: path.basename(skinPath, '.png') }, skinPath, armModel };
   }
 
   async function handle(req, res, route) {
@@ -143,16 +234,23 @@ function createDailyIntrosHandler(root, { paths = defaultPaths, record = runReco
           .readWardrobe()
           .filter((s) => NAME.test(s.name))
           .map((s) => ({ name: s.name, label: names[s.name] || s.name, armModel: s.armModel }));
-        return reply(res, 200, { intros: readRoutines(), outfits });
+        return reply(res, 200, { intros: readRoutines(), outfits, fromFiles: skins.fromFiles() });
       }
       const skin = /^\/skins\/([^/]+)\.png$/.exec(route)?.[1];
-      const known = skin && paths.readWardrobe().find((s) => s.name === skin);
-      if (!known) return reply(res, 404, { error: 'No such outfit' });
+      const file = skin && skins.outfitFile(skin);
+      if (!file) return reply(res, 404, { error: 'No such outfit' });
       res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-cache' });
-      return res.end(fs.readFileSync(path.join(paths.WARDROBE_DIR, known.file)));
+      return res.end(fs.readFileSync(file));
     }
     if (req.method !== 'POST') return reply(res, 405, { error: 'GET or POST only' });
-    if (!String(req.headers['content-type'] || '').startsWith('application/json')) return reply(res, 415, { error: 'JSON only' });
+    const type = String(req.headers['content-type'] || '');
+    if (route === '/open') {
+      if (type !== 'application/x-intro') return reply(res, 415, { error: 'An .intro file only' });
+      const bytes = await readBytes(req, MAX_FILE);
+      if (!bytes) return reply(res, 413, { error: 'This file is too large' });
+      return reply(res, 200, await openFile(bytes));
+    }
+    if (!type.startsWith('application/json')) return reply(res, 415, { error: 'JSON only' });
     const body = await readBody(req);
     if (!body) return reply(res, 400, { error: 'Bad JSON' });
 
@@ -165,14 +263,13 @@ function createDailyIntrosHandler(root, { paths = defaultPaths, record = runReco
     }
     if (route === '/record') {
       if (!paths.readWardrobe().some((s) => s.name === body.outfit)) return reply(res, 404, { error: 'That skin is not in Daily Dress yet' });
-      if (recording) return reply(res, 409, { error: 'Another intro is being recorded' });
-      recording = true;
-      try {
-        const { ok, output } = await record(root, body.outfit);
-        return ok ? reply(res, 200, { ok }) : reply(res, 500, { error: 'The recording failed', output });
-      } finally {
-        recording = false;
-      }
+      await recordAlone(['--skin', body.outfit, '--force']);
+      return reply(res, 200, { ok: true });
+    }
+    if (route === '/export') {
+      const bytes = await exportFile(body);
+      res.writeHead(200, { 'Content-Type': 'application/x-intro', 'Cache-Control': 'no-store' });
+      return res.end(bytes);
     }
     return reply(res, 404, { error: 'Not found' });
   }
@@ -187,7 +284,7 @@ function createDailyIntrosHandler(root, { paths = defaultPaths, record = runReco
     if (pathname !== '/api/daily-intros' && !pathname.startsWith('/api/daily-intros/')) return next();
     if (!LOOPBACK.has(req.socket.remoteAddress)) return reply(res, 403, { error: 'Only from this computer' });
     handle(req, res, pathname.slice('/api/daily-intros'.length)).catch((err) => {
-      if (!res.headersSent) reply(res, 500, { error: String(err) });
+      if (!res.headersSent) reply(res, err instanceof Refusal ? err.status : 500, { error: err instanceof Refusal ? err.message : String(err) });
     });
   };
 }

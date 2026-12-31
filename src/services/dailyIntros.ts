@@ -1,5 +1,5 @@
 /** The dev server's Daily Intro endpoints (server/dailyIntrosApi.js). */
-import type { DailyIntro, IntroOutfit } from '../domain/dailyIntro';
+import type { DailyIntro, IntroExport, IntroLists, OpenedIntro } from '../domain/dailyIntro';
 
 const URL = '/api/daily-intros';
 
@@ -12,7 +12,7 @@ async function readReply<T>(res: Response): Promise<T> {
 const post = (path: string, body: unknown) =>
   fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
-export async function fetchIntros(): Promise<{ intros: DailyIntro[]; outfits: IntroOutfit[] }> {
+export async function fetchIntros(): Promise<IntroLists> {
   return readReply(await fetch(URL));
 }
 
@@ -23,4 +23,16 @@ export async function saveIntro(intro: DailyIntro): Promise<DailyIntro> {
 /** Record an outfit's saved intro into the game's clips folder; resolves when the clip is written. */
 export async function recordIntro(outfit: string): Promise<void> {
   await readReply(await post(`${URL}/record`, { outfit }));
+}
+
+/** Take an .intro file apart; skins that are new here are kept by the server. */
+export async function openIntroFile(file: Blob): Promise<OpenedIntro> {
+  return readReply(await fetch(`${URL}/open`, { method: 'POST', headers: { 'Content-Type': 'application/x-intro' }, body: file }));
+}
+
+/** Record an intro, saved or not, into an .intro file. */
+export async function exportIntroFile(intro: IntroExport): Promise<Blob> {
+  const res = await post(`${URL}/export`, intro);
+  if (!res.ok) await readReply(res);
+  return res.blob();
 }

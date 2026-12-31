@@ -139,8 +139,9 @@ import { captureStagePhoto } from './viewer/stagePhoto';
 import { installIntroExport } from './debug/introExport';
 import { createIntroStudioController, type IntroStudioController } from './controllers/introStudioController';
 import { dressCharacter } from './controllers/dressCharacter';
+import { downloadFile } from './lib/downloadFile';
 import { createStudioIntrosPanel } from './ui/studioIntrosPanel';
-import { fetchIntros, recordIntro, saveIntro } from './services/dailyIntros';
+import { exportIntroFile, fetchIntros, openIntroFile, recordIntro, saveIntro } from './services/dailyIntros';
 import type { ResolvedLayer } from './animation/studioMix';
 import { createStudioController, type StudioController } from './controllers/studioController';
 import { createSavedSequencesStore } from './state/savedSequences';
@@ -993,11 +994,16 @@ async function main(): Promise<void> {
   };
   if (import.meta.env.DEV) {
     intros = createIntroStudioController({
-      api: { fetchIntros, saveIntro, recordIntro },
+      api: { fetchIntros, saveIntro, recordIntro, openIntroFile, exportIntroFile },
       studio,
       routine: studioPanel.routine,
       dancers: { getSettings: groupDance.get, setSettings: groupDance.set, subscribe: groupDance.subscribe, skins: () => studioDancers.skins() },
-      dress: async (path, armModel) => dressCharacter(leadDress, path, armModel ?? (await detectArmModelFromPath(path)) ?? 'classic'),
+      dress: async (path, armModel) => {
+        const arms = armModel ?? (await detectArmModelFromPath(path)) ?? 'classic';
+        await dressCharacter(leadDress, path, arms);
+        return arms;
+      },
+      download: downloadFile,
       getLibrarySkins: () => skinsList,
       stopTurntable: () => studioStage.setTurntable(false),
     });
