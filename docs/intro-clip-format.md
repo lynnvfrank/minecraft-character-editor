@@ -93,7 +93,7 @@ from the frame rate.
 
 | Format | Use here |
 |---|---|
-| Animated PNG (part of the W3C PNG standard) | Planned for import and export, so any tool can make or preview a clip. Not the playing format: the game only reads still PNGs, and it has no place for our label, credits and source. |
+| Animated PNG (part of the W3C PNG standard) | Goes in and out of the Studio, so any tool can make or preview a clip. Not the playing format: the game only reads still PNGs, and it has no place for our label, credits and source. |
 | PNG sequence | What `frames/` already is. Most animation and video tools can write one. |
 | Sprite sheet with JSON (Aseprite, TexturePacker) | Could be imported. Playing from a sheet is what costs the memory today. |
 | glTF | Exchanging the 3D characters and moves between editors. A separate job from the finished clip. |
@@ -108,9 +108,16 @@ this computer, the editor's dev server already has:
 - `POST /api/daily-intros`: save one (checked before it is written).
 - `POST /api/daily-intros/record` with `{"outfit": "<name>"}`: record it.
 - `POST /api/daily-intros/export` with an intro plus `skinPath`, `armModel` and `outfitLabel`: get
-  its `.intro` file back.
-- `POST /api/daily-intros/open` with a file as `application/x-intro`: get its steps, camera, dancers
-  and skin paths back.
+  its `.intro` file back, or an animated PNG with `"as": "apng"`.
+
+These take a file as the request body, an `.intro` (`application/x-intro`) or an animated PNG
+(`image/apng`):
+
+- `POST /api/daily-intros/open`: its steps, camera, dancers and skin paths, or only
+  `{"clip": {label, width, height, fps, frameCount}}` when it has no steps to edit.
+- `POST /api/daily-intros/animate`: the same clip as an animated PNG.
+- `POST /api/daily-intros/pack?skin=<skin path>&label=<name>`: an `.intro` file for that skin.
+- `POST /api/daily-intros/install?outfit=<name>`: put it in the game's clips folder for that outfit.
 
 ## Opening and exporting in the Studio
 
@@ -120,8 +127,23 @@ The Studio's Intros section (dev server only) has both:
 - **Open file** brings back the steps, camera, dancers and skins. A skin this computer already has is
   recognised by its bytes; others are kept in `.local/intro-skins`, which git ignores. Nothing joins
   the saved intros until Save is pressed.
-- Only files whose source is `blockygotchi-intro/1` can be edited. A clip from another tool still
-  plays in the game when it is put in `config/daily-intro/clips`.
+- Only files whose source is `blockygotchi-intro/1` can be edited. Other clips open as a finished
+  animation, as described next.
+
+## Animated PNGs
+
+- **Export animated PNG** records what is on stage into a picture that moves in any browser. It holds
+  the finished frames and the name, not the steps or the skins.
+- **Open file** takes an animated PNG from any tool: every colour kind, partial frames and hidden
+  first pictures. It is shown in the panel. **Put in game** gives it to the lead dancer's outfit with
+  that outfit's skin, and **Save .intro file** downloads the same thing.
+- The clip it takes the place of in the game moves to `config/daily-intro/clips-replaced`, which
+  keeps one older clip per outfit.
+- Recording all outfits leaves clips from other tools alone. **Record for game** on that outfit does
+  replace one, and keeps it in `clips-replaced`.
+- Frames may last different times in an animated PNG, but an `.intro` has one speed. The slowest
+  speed that fits every frame is used, up to 60 a second; frames that last longer are repeated.
+- The same limits as the mod: 2048 pixels a side and 1800 frames.
 
 ## The timeline
 
@@ -134,7 +156,3 @@ with a delay.
 - Drag a camera shot to change its time. Shots and edges snap to each other; hold Alt to stop that.
 - Drag a backup dancer to change how far the group is behind.
 - Ctrl+Z undoes any change to steps, shots or dancers, also ones made in the panel.
-
-## Not built yet
-
-- Animated PNG in and out.

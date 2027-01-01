@@ -143,7 +143,7 @@ import { downloadFile } from './lib/downloadFile';
 import { createStudioTimelineController } from './controllers/studioTimelineController';
 import { createStudioTimeline } from './ui/studioTimeline';
 import { createStudioIntrosPanel } from './ui/studioIntrosPanel';
-import { exportIntroFile, fetchIntros, openIntroFile, recordIntro, saveIntro } from './services/dailyIntros';
+import { exportIntroFile, animateClip, packClip, installClip, fetchIntros, openIntroFile, recordIntro, saveIntro } from './services/dailyIntros';
 import { createStudioController, type StudioController } from './controllers/studioController';
 import { createSavedSequencesStore } from './state/savedSequences';
 import { initSaveAndShare, saveRegistry } from './controllers/saveAndShare';
@@ -996,7 +996,7 @@ async function main(): Promise<void> {
   };
   if (import.meta.env.DEV) {
     intros = createIntroStudioController({
-      api: { fetchIntros, saveIntro, recordIntro, openIntroFile, exportIntroFile },
+      api: { fetchIntros, saveIntro, recordIntro, openIntroFile, exportIntroFile, animateClip, packClip, installClip },
       studio,
       routine: studioPanel.routine,
       dancers: { getSettings: groupDance.get, setSettings: groupDance.set, subscribe: groupDance.subscribe, skins: () => studioDancers.skins() },

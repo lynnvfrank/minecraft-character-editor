@@ -34,13 +34,25 @@ export type DailyIntro = {
 };
 
 /** An outfit in the Daily Dress wardrobe. */
-export type IntroOutfit = { name: string; label: string; armModel: 'slim' | 'classic' };
+export type IntroOutfit = {
+  name: string;
+  label: string;
+  armModel: 'slim' | 'classic';
+  /** The game has a clip for it already. */
+  hasClip?: boolean;
+};
 
 /** What the editor's server has: saved intros, Daily Dress outfits, and skins from opened files. */
 export type IntroLists = { intros: DailyIntro[]; outfits: IntroOutfit[]; fromFiles: IntroOutfit[] };
 
 /** An intro taken from an .intro file, with the skin its lead wears. */
 export type OpenedIntro = { intro: DailyIntro; skinPath: string; armModel: IntroOutfit['armModel'] };
+
+/** A finished clip without steps to edit: an animated PNG, or an .intro file from another tool. */
+export type IntroClip = { label: string; width: number; height: number; fps: number; frameCount: number };
+
+/** What was in a file that was opened. */
+export type OpenedFile = OpenedIntro | { clip: IntroClip };
 
 /** What goes into an .intro file; `outfitLabel` is the name shown under the dance. */
 export type IntroExport = Pick<DailyIntro, 'label' | 'steps' | 'camera' | 'dancers'> & {

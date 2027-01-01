@@ -108,6 +108,19 @@ export function unpackIntro(buffer) {
 
 export const readIntroFile = (file) => unpackIntro(fs.readFileSync(file));
 
+/**
+ * Put a clip in the game's folder. The one it takes the place of moves to `clips-replaced` beside
+ * that folder, where the game doesn't look.
+ */
+export function replaceIntroFile(file, intro) {
+  if (fs.existsSync(file)) {
+    const aside = path.join(path.dirname(file), '..', 'clips-replaced');
+    fs.mkdirSync(aside, { recursive: true });
+    fs.copyFileSync(file, path.join(aside, path.basename(file)));
+  }
+  writeIntroFile(file, intro);
+}
+
 /** Written beside the target and then renamed, so the game never sees half a file. */
 export function writeIntroFile(file, intro) {
   fs.mkdirSync(path.dirname(file), { recursive: true });

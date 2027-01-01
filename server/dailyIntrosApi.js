@@ -4,8 +4,14 @@
  * GET  /api/daily-intros/skins/NAME.png   → a skin from the Daily Dress wardrobe or an opened file
  * POST /api/daily-intros                  (one intro as JSON) → saved in scripts/daily-intro-routines.json
  * POST /api/daily-intros/record           ({ outfit }) → records that outfit's clip for the game
- * POST /api/daily-intros/export           (an intro with skinPath, armModel, outfitLabel) → an .intro file
- * POST /api/daily-intros/open             (an .intro file, as application/x-intro) → { intro, skinPath, armModel }
+ * POST /api/daily-intros/export           (an intro with skinPath, armModel, outfitLabel) → an .intro file,
+ *                                         or an animated PNG with `"as": "apng"`
+ *
+ * These take a file, either an .intro (application/x-intro) or an animated PNG (image/apng):
+ * POST /api/daily-intros/open             → { intro, skinPath, armModel }, or { clip } when it has no steps to edit
+ * POST /api/daily-intros/animate          → the same clip as an animated PNG
+ * POST /api/daily-intros/pack?skin=PATH&label=NAME → an .intro file for that skin
+ * POST /api/daily-intros/install?outfit=NAME       → in the game's clips folder, for that outfit
  *
  * Like the skin tags endpoint, it answers only this computer and only takes content types that a
  * page from another site cannot send without asking.
@@ -15,10 +21,12 @@ const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 const defaultPaths = require('./dailyIntroPaths.js');
+const clips = require('./introClips.js');
 const { createIntroSkins, isSkin, OUTFIT_URL } = require('./introSkins.js');
 
 const MAX_BODY = 64 * 1024;
 const MAX_FILE = 256 * 1024 * 1024;
+const FILE_TYPES = ['application/x-intro', 'image/apng'];
 const SOURCE_TYPE = 'blockygotchi-intro/1';
 /** Something the person can act on, with the status to answer. */
 class Refusal extends Error {
@@ -196,19 +204,8 @@ function createDailyIntrosHandler(root, { paths = defaultPaths, record = runReco
     }
   }
 
-  /** Take an .intro file apart: its skins are kept here if they are new, its steps go to the studio. */
-  async function openFile(bytes) {
-    const { unpackIntro } = await import('../scripts/introFile.mjs');
-    let file;
-    try {
-      file = unpackIntro(bytes);
-    } catch {
-      throw new Refusal(400, 'This is not an intro file, or it is damaged');
-    }
-    const { info, source, skin, dancers } = file;
-    if (source?.type !== SOURCE_TYPE) {
-      throw new Refusal(422, "This intro was made with another tool, so it has no steps to edit. It still plays in the game from the clips folder");
-    }
+  /** Take an .intro file made here apart: new skins are kept and its steps go to the studio. */
+  function openIntro({ info, source, skin, dancers }) {
     const placeholders = dancers.map((_, i) => `${OUTFIT_URL}dancer-${i}.png`);
     const intro = cleanIntro({
       id: 'opened',
@@ -226,14 +223,41 @@ function createDailyIntrosHandler(root, { paths = defaultPaths, record = runReco
     return { intro: { ...intro, outfit: path.basename(skinPath, '.png') }, skinPath, armModel };
   }
 
-  async function handle(req, res, route) {
+  const outfitNames = () => paths.readJson(paths.NAMES_FILE, {});
+
+  function sendFile(res, type, bytes) {
+    res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' });
+    res.end(bytes);
+  }
+
+  /** The endpoints that take a file. */
+  async function handleFile(res, route, bytes, query) {
+    const file = await clips.readClip(bytes);
+    if (route === '/open' && file.source?.type === SOURCE_TYPE) return reply(res, 200, openIntro(file));
+    const clip = await clips.checked(file);
+    if (route === '/open') return reply(res, 200, { clip: clips.describeClip(clip) });
+    if (route === '/animate') return sendFile(res, 'image/apng', await clips.animate(clip));
+    const label = (query.get('label') ?? '').trim().slice(0, 80);
+    if (route === '/pack') {
+      const skin = skins.fileOf(query.get('skin') ?? '');
+      if (!skin) throw new Refusal(404, 'No such skin');
+      return sendFile(res, 'application/x-intro', await clips.pack(clips.forOutfit(clip, { skin: fs.readFileSync(skin), label })));
+    }
+    const outfit = paths.readWardrobe().find((s) => s.name === query.get('outfit'));
+    if (!outfit || !NAME.test(outfit.name)) throw new Refusal(404, 'That skin is not in Daily Dress yet');
+    const skin = fs.readFileSync(path.join(paths.WARDROBE_DIR, outfit.file));
+    await clips.install(paths.CLIPS_DIR, outfit.name, clips.forOutfit(clip, { skin, label: label || outfitNames()[outfit.name] }));
+    return reply(res, 200, { ok: true });
+  }
+
+  async function handle(req, res, route, query) {
     if (req.method === 'GET') {
       if (route === '') {
-        const names = paths.readJson(paths.NAMES_FILE, {});
+        const names = outfitNames();
         const outfits = paths
           .readWardrobe()
           .filter((s) => NAME.test(s.name))
-          .map((s) => ({ name: s.name, label: names[s.name] || s.name, armModel: s.armModel }));
+          .map((s) => ({ name: s.name, label: names[s.name] || s.name, armModel: s.armModel, hasClip: clips.hasClip(paths.CLIPS_DIR, s.name) }));
         return reply(res, 200, { intros: readRoutines(), outfits, fromFiles: skins.fromFiles() });
       }
       const skin = /^\/skins\/([^/]+)\.png$/.exec(route)?.[1];
@@ -244,11 +268,11 @@ function createDailyIntrosHandler(root, { paths = defaultPaths, record = runReco
     }
     if (req.method !== 'POST') return reply(res, 405, { error: 'GET or POST only' });
     const type = String(req.headers['content-type'] || '');
-    if (route === '/open') {
-      if (type !== 'application/x-intro') return reply(res, 415, { error: 'An .intro file only' });
+    if (['/open', '/animate', '/pack', '/install'].includes(route)) {
+      if (!FILE_TYPES.includes(type)) return reply(res, 415, { error: 'An .intro file or an animated PNG only' });
       const bytes = await readBytes(req, MAX_FILE);
       if (!bytes) return reply(res, 413, { error: 'This file is too large' });
-      return reply(res, 200, await openFile(bytes));
+      return handleFile(res, route, bytes, query);
     }
     if (!type.startsWith('application/json')) return reply(res, 415, { error: 'JSON only' });
     const body = await readBody(req);
@@ -268,23 +292,25 @@ function createDailyIntrosHandler(root, { paths = defaultPaths, record = runReco
     }
     if (route === '/export') {
       const bytes = await exportFile(body);
-      res.writeHead(200, { 'Content-Type': 'application/x-intro', 'Cache-Control': 'no-store' });
-      return res.end(bytes);
+      if (body.as === 'apng') return sendFile(res, 'image/apng', await clips.animate(await clips.readClip(bytes)));
+      return sendFile(res, 'application/x-intro', bytes);
     }
     return reply(res, 404, { error: 'Not found' });
   }
 
   return (req, res, next) => {
+    const [address, search] = (req.url || '').split('?');
     let pathname;
     try {
-      pathname = decodeURIComponent((req.url || '').split('?')[0]);
+      pathname = decodeURIComponent(address);
     } catch {
       return next();
     }
     if (pathname !== '/api/daily-intros' && !pathname.startsWith('/api/daily-intros/')) return next();
     if (!LOOPBACK.has(req.socket.remoteAddress)) return reply(res, 403, { error: 'Only from this computer' });
-    handle(req, res, pathname.slice('/api/daily-intros'.length)).catch((err) => {
-      if (!res.headersSent) reply(res, err instanceof Refusal ? err.status : 500, { error: err instanceof Refusal ? err.message : String(err) });
+    handle(req, res, pathname.slice('/api/daily-intros'.length), new URLSearchParams(search)).catch((err) => {
+      const status = err instanceof Refusal ? err.status : err instanceof clips.ClipError ? 400 : 500;
+      if (!res.headersSent) reply(res, status, { error: status === 500 ? String(err) : err.message });
     });
   };
 }

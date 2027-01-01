@@ -1,11 +1,11 @@
 /**
  * "Intros" section of the dance studio (`#/studio`, dev server only): open a Daily Intro, put it
  * on another outfit, frame its camera shots, cast its backup dancers, then save and record it, or
- * open and export it as an .intro file.
+ * open and export it as an .intro file. An animated PNG can be made from it, or given to an outfit.
  * The steps are edited in the Routine section. Everything it shows comes from
  * controllers/introStudioController.ts.
  */
-import type { DailyIntro, IntroCameraKey, IntroOutfit } from '../domain/dailyIntro';
+import type { DailyIntro, IntroCameraKey, IntroClip, IntroOutfit } from '../domain/dailyIntro';
 import { outfitSkinPath } from '../domain/dailyIntro';
 import type { GroupDanceSettings } from '../domain/groupDance';
 import { createCollapsibleSection, mountStudioSection } from './collapsibleSection';
@@ -24,7 +24,8 @@ export type StudioIntrosApi = {
     useCamera: boolean;
     dancers: GroupDanceSettings;
     cast: readonly (string | null)[];
-    target: { outfit: string; label: string; inDailyDress: boolean; existing: DailyIntro | null } | null;
+    target: { outfit: string; label: string; inDailyDress: boolean; hasClip: boolean; existing: DailyIntro | null } | null;
+    clip: (IntroClip & { preview: Blob }) | null;
     dirty: boolean;
     busy: string | null;
     message: string;
@@ -33,7 +34,10 @@ export type StudioIntrosApi = {
   subscribe: (listener: () => void) => () => void;
   open: (id: string) => Promise<boolean>;
   openFile: (file: Blob) => Promise<boolean>;
-  exportFile: () => Promise<boolean>;
+  exportFile: (as?: 'intro' | 'apng') => Promise<boolean>;
+  closeClip: () => void;
+  installClip: () => Promise<boolean>;
+  saveClipFile: () => Promise<boolean>;
   wear: (path: string) => Promise<boolean>;
   setLabel: (label: string) => void;
   setUseCamera: (on: boolean) => void;
@@ -133,7 +137,7 @@ export function createStudioIntrosPanel(deps: { mount: HTMLElement | null; intro
   recordBtn.id = 'studio-intro-record';
   const filePicker = el('input');
   filePicker.type = 'file';
-  filePicker.accept = '.intro';
+  filePicker.accept = '.intro,.png,.apng';
   filePicker.id = 'studio-intro-file';
   filePicker.hidden = true;
   filePicker.addEventListener('change', () => {
@@ -142,12 +146,30 @@ export function createStudioIntrosPanel(deps: { mount: HTMLElement | null; intro
     filePicker.value = '';
     if (file) void intros.openFile(file);
   });
-  const openFileBtn = button('Open file…', 'Open an .intro file from this computer', () => filePicker.click());
+  const openFileBtn = button('Open file…', 'Open an .intro file or an animated PNG from this computer', () => filePicker.click());
   openFileBtn.id = 'studio-intro-open-file';
   const exportBtn = button('Export file', 'Make an .intro file to keep or share', () => void intros.exportFile());
   exportBtn.id = 'studio-intro-export';
+  const animateBtn = button('Export animated PNG', 'Make a picture that moves, to show anywhere or change in another tool', () => void intros.exportFile('apng'));
+  animateBtn.id = 'studio-intro-export-png';
   const actions = el('div', 'studio-row studio-intros-actions');
-  actions.append(playBtn, saveBtn, recordBtn, openFileBtn, exportBtn, filePicker);
+  actions.append(playBtn, saveBtn, recordBtn, openFileBtn, exportBtn, animateBtn, filePicker);
+
+  const clipBox = el('div', 'studio-clip-box');
+  clipBox.id = 'studio-intro-clip';
+  clipBox.setAttribute('role', 'group');
+  clipBox.setAttribute('aria-label', 'Opened animation');
+  const clipPicture = el('img', 'studio-clip-picture');
+  const clipText = el('p', 'studio-hint');
+  const installBtn = button('Put in game', '', () => onInstall());
+  installBtn.id = 'studio-clip-install';
+  const packBtn = button('Save .intro file', 'Make an .intro file with this animation and the dancer’s skin', () => void intros.saveClipFile());
+  packBtn.id = 'studio-clip-pack';
+  const closeClipBtn = button('Close', 'Put this animation away', () => intros.closeClip());
+  closeClipBtn.id = 'studio-clip-close';
+  const clipActions = el('div', 'studio-row studio-intros-actions');
+  clipActions.append(installBtn, packBtn, closeClipBtn);
+  clipBox.append(clipPicture, clipText, clipActions);
   const hint = el('p', 'studio-hint');
   hint.setAttribute('role', 'status');
 
@@ -159,6 +181,7 @@ export function createStudioIntrosPanel(deps: { mount: HTMLElement | null; intro
     cameraRow,
     shotList,
     actions,
+    clipBox,
     hint
   );
   mountStudioSection(deps.mount, section.root);
@@ -174,6 +197,40 @@ export function createStudioIntrosPanel(deps: { mount: HTMLElement | null; intro
     }
     confirming = false;
     void intros.save();
+  }
+
+  /** Taking the place of a clip in the game asks once more, like saving over an intro. */
+  let confirmingInstall = false;
+  function onInstall(): void {
+    if (intros.getSnapshot().target?.hasClip && !confirmingInstall) {
+      confirmingInstall = true;
+      render();
+      return;
+    }
+    confirmingInstall = false;
+    void intros.installClip();
+  }
+
+  let shownPreview: Blob | null = null;
+  function renderClip(s: ReturnType<StudioIntrosApi['getSnapshot']>): void {
+    const { clip, target } = s;
+    clipBox.hidden = !clip;
+    if ((clip?.preview ?? null) !== shownPreview) {
+      if (shownPreview) URL.revokeObjectURL(clipPicture.src);
+      shownPreview = clip?.preview ?? null;
+      if (shownPreview) clipPicture.src = URL.createObjectURL(shownPreview);
+      else clipPicture.removeAttribute('src');
+    }
+    if (!clip) return;
+    clipPicture.alt = clip.label || 'The opened animation';
+    const seconds = Math.round((clip.frameCount / clip.fps) * 10) / 10;
+    clipText.textContent = `${clip.label ? `${clip.label}: ` : ''}${seconds}s, ${clip.width} x ${clip.height}, ${clip.fps} frames a second. It has no steps to edit, but the game can play it.`;
+    const busy = s.busy !== null;
+    installBtn.disabled = busy || !target?.inDailyDress;
+    installBtn.textContent = !target ? 'Put in game' : confirmingInstall ? `Replace ${target.label}’s clip?` : `Put in game for ${target.label}`;
+    installBtn.title = !target ? 'Pick a dancer first' : target.inDailyDress ? 'The clip it has now is kept aside' : 'Add this skin to Daily Dress first';
+    packBtn.disabled = busy || !target;
+    closeClipBtn.disabled = busy;
   }
 
   let listedFor = '';
@@ -238,10 +295,12 @@ export function createStudioIntrosPanel(deps: { mount: HTMLElement | null; intro
     renderShots(s.camera, s.length);
 
     const busy = s.busy !== null;
-    for (const control of [openSel, skinSel, saveBtn, playBtn, openFileBtn, exportBtn]) control.disabled = busy;
+    for (const control of [openSel, skinSel, saveBtn, playBtn, openFileBtn, exportBtn, animateBtn]) control.disabled = busy;
     playBtn.disabled ||= s.length === 0;
     saveBtn.disabled ||= !s.target || s.length === 0;
     exportBtn.disabled ||= !s.target || s.length === 0;
+    animateBtn.disabled = exportBtn.disabled;
+    renderClip(s);
     saveBtn.textContent = !s.target ? 'Save' : confirming ? `Replace ${s.target.label}’s intro?` : `Save for ${s.target.label}`;
     recordBtn.disabled = busy || s.dirty || !s.target?.existing || !s.target.inDailyDress;
     recordBtn.title =
@@ -258,6 +317,7 @@ export function createStudioIntrosPanel(deps: { mount: HTMLElement | null; intro
 
   intros.subscribe(() => {
     confirming = false;
+    confirmingInstall = false;
     render();
   });
   render();

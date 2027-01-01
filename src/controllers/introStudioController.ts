@@ -17,10 +17,11 @@ import {
   relabelIntro,
   type DailyIntro,
   type IntroCameraKey,
+  type IntroClip,
   type IntroExport,
   type IntroLists,
   type IntroOutfit,
-  type OpenedIntro,
+  type OpenedFile,
 } from '../domain/dailyIntro';
 import type { GroupDanceSettings, StageOffset } from '../domain/groupDance';
 import type { SkinEntry } from '../domain';
@@ -32,8 +33,11 @@ export type IntroStudioDeps = {
     fetchIntros: () => Promise<IntroLists>;
     saveIntro: (intro: DailyIntro) => Promise<DailyIntro>;
     recordIntro: (outfit: string) => Promise<void>;
-    openIntroFile: (file: Blob) => Promise<OpenedIntro>;
-    exportIntroFile: (intro: IntroExport) => Promise<Blob>;
+    openIntroFile: (file: Blob) => Promise<OpenedFile>;
+    exportIntroFile: (intro: IntroExport, as: 'intro' | 'apng') => Promise<Blob>;
+    animateClip: (file: Blob) => Promise<Blob>;
+    packClip: (file: Blob, skinPath: string, label: string) => Promise<Blob>;
+    installClip: (file: Blob, outfit: string, label: string) => Promise<void>;
   };
   studio: {
     lookThrough: (keys: readonly IntroCameraKey[], t: number, center: StageOffset) => void;
@@ -78,7 +82,9 @@ export type IntroStudioSnapshot = {
   dancers: GroupDanceSettings;
   cast: readonly (string | null)[];
   /** What saving writes to: the lead's outfit and the intro it has now. */
-  target: { outfit: string; label: string; inDailyDress: boolean; existing: DailyIntro | null } | null;
+  target: { outfit: string; label: string; inDailyDress: boolean; hasClip: boolean; existing: DailyIntro | null } | null;
+  /** A finished clip that was opened, waiting to be given to an outfit; `preview` is an animated PNG. */
+  clip: (IntroClip & { preview: Blob }) | null;
   dirty: boolean;
   busy: 'loading' | 'saving' | 'recording' | 'exporting' | null;
   message: string;
@@ -95,6 +101,7 @@ export function createIntroStudioController(deps: IntroStudioDeps) {
   let outfits: IntroOutfit[] = [];
   let fromFiles: IntroOutfit[] = [];
   let openId: string | null = null;
+  let clip: (IntroClip & { file: Blob; preview: Blob }) | null = null;
   let label = '';
   let skinPath: string | null = null;
   let armModel: ArmModel = 'slim';
@@ -121,6 +128,7 @@ export function createIntroStudioController(deps: IntroStudioDeps) {
       outfit,
       label: labelOf(outfit),
       inDailyDress: outfits.some((o) => o.name === outfit),
+      hasClip: !!outfits.find((o) => o.name === outfit)?.hasClip,
       existing: introForOutfit(intros, outfit) ?? null,
     };
   }
@@ -202,6 +210,8 @@ export function createIntroStudioController(deps: IntroStudioDeps) {
     };
   }
 
+  const fileNameFor = (name: string) => name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || 'intro';
+
   return {
     subscribe: (listener: () => void): Unsubscribe => slice.subscribe(listener),
     getSnapshot: (): IntroStudioSnapshot => ({
@@ -217,6 +227,7 @@ export function createIntroStudioController(deps: IntroStudioDeps) {
       dancers: deps.dancers.getSettings(),
       cast,
       target: target(),
+      clip,
       dirty,
       busy,
       message,
@@ -251,11 +262,19 @@ export function createIntroStudioController(deps: IntroStudioDeps) {
       });
     },
 
-    /** Put an intro from an .intro file on stage. It is not saved here until Save is pressed. */
+    /**
+     * Put an intro from an .intro file on stage. It is not saved here until Save is pressed. An
+     * animated PNG or a file from another tool has no steps, so it is shown as a finished clip.
+     */
     openFile(file: Blob): Promise<boolean> {
       return run('loading', 'Opening the file…', async () => {
         const opened = await deps.api.openIntroFile(file);
         await loadLists();
+        if ('clip' in opened) {
+          clip = { ...opened.clip, file, preview: await deps.api.animateClip(file) };
+          return target() ? '' : 'Pick the dancer this animation is for.';
+        }
+        clip = null;
         await stage(opened.intro, opened.skinPath);
         openId = null;
         dirty = true;
@@ -263,16 +282,48 @@ export function createIntroStudioController(deps: IntroStudioDeps) {
       });
     },
 
-    /** Record what is on stage, saved or not, into an .intro file to keep or share. */
-    exportFile(): Promise<boolean> {
+    closeClip(): void {
+      clip = null;
+      message = '';
+      slice.notify();
+    },
+    /** Give the opened clip to the lead's outfit in the game. */
+    installClip(): Promise<boolean> {
+      const to = target();
+      const opened = clip;
+      if (!to?.inDailyDress || !opened) return Promise.resolve(false);
+      return run('saving', `Putting it in the game for ${to.label}…`, async () => {
+        await deps.api.installClip(opened.file, to.outfit, to.label);
+        await loadLists();
+        clip = null;
+        return `${to.label} has this animation now. In the game, type /dailyintro reload, then /dailyintro play.`;
+      });
+    },
+    /** Download the opened clip as an .intro file for the lead's outfit. */
+    saveClipFile(): Promise<boolean> {
+      const to = target();
+      const path = skinPath;
+      const opened = clip;
+      if (!to || !path || !opened) return Promise.resolve(false);
+      return run('exporting', 'Making the file…', async () => {
+        const fileName = `${fileNameFor(to.label)}.intro`;
+        deps.download(fileName, await deps.api.packClip(opened.file, path, to.label));
+        return `${fileName} is in your downloads. It holds the skin too, so check you may share it.`;
+      });
+    },
+
+    /** Record what is on stage, saved or not, into a file to keep or share. */
+    exportFile(as: 'intro' | 'apng' = 'intro'): Promise<boolean> {
       const to = readyTarget();
       const path = skinPath;
       if (!to || !path) return Promise.resolve(false);
       return run('exporting', `Making the file for ${to.label}… this takes a little while.`, async () => {
-        const file = await deps.api.exportIntroFile({ ...onStage(to.label), skinPath: path, armModel, outfitLabel: to.label });
-        const fileName = `${to.label.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || 'intro'}.intro`;
+        const file = await deps.api.exportIntroFile({ ...onStage(to.label), skinPath: path, armModel, outfitLabel: to.label }, as);
+        const fileName = `${fileNameFor(to.label)}.${as === 'apng' ? 'png' : 'intro'}`;
         deps.download(fileName, file);
-        return `${fileName} is in your downloads. It holds the skins too, so check you may share them.`;
+        return as === 'apng'
+          ? `${fileName} is in your downloads. It plays in any web browser, but its steps can't be edited.`
+          : `${fileName} is in your downloads. It holds the skins too, so check you may share them.`;
       });
     },
 

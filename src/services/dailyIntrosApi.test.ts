@@ -43,7 +43,7 @@ before(async () => {
   fs.writeFileSync(path.join(root, 'secret.png'), 'secret');
   fs.writeFileSync(file(), formatRoutines([{ id: 'sass', label: 'Sass', steps: [step] }]));
   const handler = createDailyIntrosHandler(root, {
-    paths: { ...paths, WARDROBE_DIR: wardrobe, NAMES_FILE: path.join(root, 'names.json'), readWardrobe: () => paths.readWardrobe(wardrobe) },
+    paths: { ...paths, WARDROBE_DIR: wardrobe, CLIPS_DIR: path.join(root, 'game', 'clips'), NAMES_FILE: path.join(root, 'names.json'), readWardrobe: () => paths.readWardrobe(wardrobe) },
     record: async (_root: string, args: string[]) => {
       recorded.push(args);
       if (args[0] === '--job') {
@@ -72,7 +72,7 @@ test('a new intro is added before the shared ones, and saving again replaces it'
   assert.deepEqual(reply.intro, { ...intro, label: 'Blush: bold' });
   assert.equal(saved().length, 2);
   const listed = await (await fetch(base)).json();
-  assert.deepEqual(listed.outfits, [{ name: 'blush-skin', label: 'blush-skin', armModel: 'slim' }]);
+  assert.deepEqual(listed.outfits, [{ name: 'blush-skin', label: 'blush-skin', armModel: 'slim', hasClip: false }]);
   assert.equal(listed.intros.length, 2);
 });
 
@@ -151,7 +151,6 @@ test('files that can not be edited are refused and leave nothing behind', async 
   const status = async (intro: object) => (await open(packIntro({ info, frames, ...intro }))).status;
   assert.equal((await open('not a zip')).status, 400);
   assert.equal((await open(packIntro({ info, frames, skin: skin(9), source }).subarray(0, 300))).status, 400);
-  assert.equal(await status({ skin: skin(9) }), 422);
   assert.equal(await status({ source }), 400);
   assert.equal(await status({ skin: Buffer.from('words'), source }), 400);
   assert.equal(await status({ skin: skin(9), source: { ...source, steps: [{ type: 'blend', layers: [{ name: '../x', weight: 1 }], duration: 1 }] } }), 400);
@@ -164,4 +163,61 @@ test('exporting needs skins that exist', async () => {
   const body = { label: 'X', outfitLabel: 'X', armModel: 'slim', steps: [step] };
   assert.equal((await post('/export', { ...body, skinPath: '/api/daily-intros/skins/nope.png' })).status, 404);
   assert.equal((await post('/export', { ...body, skinPath: '/wardrobe/skins/../../secret.png' })).status, 400);
+});
+
+const animatedPng = () => import(pathToFileURL(path.join(process.cwd(), 'scripts', 'animatedPng.mjs')).href);
+const repack = () => import(pathToFileURL(path.join(process.cwd(), 'scripts', 'repackPng.mjs')).href);
+/** Three plain 6x4 frames, at 10 a second. */
+async function dance(): Promise<{ png: Buffer; frames: Buffer[] }> {
+  const { encodePng } = await repack();
+  const frames: Buffer[] = [40, 90, 200].map((v) => encodePng(Buffer.alloc(6 * 4 * 4, v), 6, 4));
+  const { writeAnimatedPng } = await animatedPng();
+  return { png: writeAnimatedPng({ frames, width: 6, height: 4, fps: 10, title: 'Little dance' }), frames };
+}
+const clipOf = { label: 'Little dance', width: 6, height: 4, fps: 10, frameCount: 3 };
+const send = (route: string, body: Buffer, type = 'image/apng') =>
+  fetch(`${base}${route}`, { method: 'POST', headers: { 'Content-Type': type }, body: new Uint8Array(body) });
+
+test('an animated PNG, or an intro from another tool, opens as a finished clip', async () => {
+  const { packIntro } = await introFile();
+  const { png, frames } = await dance();
+  assert.deepEqual(await (await send('/open', png)).json(), { clip: clipOf });
+  const foreign = packIntro({ info: { label: 'Little dance', width: 6, height: 4, fps: 10 }, frames, source: { type: 'other-tool/3' } });
+  assert.deepEqual(await (await open(foreign)).json(), { clip: clipOf });
+  const shown = await send('/animate', foreign, 'application/x-intro');
+  assert.equal(shown.headers.get('content-type'), 'image/apng');
+  assert.deepEqual(Buffer.from(await shown.arrayBuffer()), png);
+});
+
+test('a clip goes into the game with the outfit’s skin and name, and the old one is kept aside', async () => {
+  const { unpackIntro, packIntro } = await introFile();
+  const { png, frames } = await dance();
+  const inGame = path.join(root, 'game', 'clips', 'blush-skin.intro');
+  fs.mkdirSync(path.dirname(inGame), { recursive: true });
+  const old = packIntro({ info: { ...clipOf, label: 'Old' }, frames });
+  fs.writeFileSync(inGame, old);
+  assert.equal((await send('/install?outfit=blush-skin&label=Blush', png)).status, 200);
+  const clip = unpackIntro(fs.readFileSync(inGame));
+  assert.deepEqual([clip.info, clip.skin, clip.frames], [{ label: 'Blush', width: 6, height: 4, fps: 10 }, skin(1), frames]);
+  assert.deepEqual(fs.readFileSync(path.join(root, 'game', 'clips-replaced', 'blush-skin.intro')), old);
+  assert.equal((await (await fetch(base)).json()).outfits[0].hasClip, true);
+
+  const packed = await send(`/pack?skin=${encodeURIComponent('/api/daily-intros/skins/blush-skin.png')}&label=Blush`, png);
+  assert.deepEqual(Buffer.from(await packed.arrayBuffer()), fs.readFileSync(inGame));
+});
+
+test('clips that the game can not play, and outfits that do not exist, are refused', async () => {
+  const { packIntro } = await introFile();
+  const { png, frames } = await dance();
+  const before = fs.readdirSync(path.join(root, 'game', 'clips'));
+  assert.equal((await send('/install?outfit=nobody', png)).status, 404);
+  assert.equal((await send('/install?outfit=..%2F..%2Fsecret', png)).status, 404);
+  assert.equal((await send('/pack?skin=/wardrobe/skins/../../secret.png', png)).status, 404);
+  assert.equal((await send('/install?outfit=blush-skin', png.subarray(0, 120))).status, 400);
+  const still = await send('/open', frames[0]!);
+  assert.deepEqual([still.status, (await still.json()).error], [400, 'This PNG is a still picture, not an animation']);
+  const wrongSize = packIntro({ info: { ...clipOf, width: 7 }, frames });
+  assert.equal((await send('/install?outfit=blush-skin', wrongSize)).status, 400);
+  assert.equal((await send('/install?outfit=blush-skin', png, 'text/plain')).status, 415);
+  assert.deepEqual(fs.readdirSync(path.join(root, 'game', 'clips')), before);
 });

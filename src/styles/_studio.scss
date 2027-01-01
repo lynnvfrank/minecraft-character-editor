@@ -549,6 +549,24 @@ body[data-route='studio'] .studio-panel {
   opacity: 0.7;
 }
 
+.studio-clip-box {
+  margin-top: 0.5rem;
+  padding: 0.5rem;
+  border: 1px solid rgba(111, 140, 255, 0.45);
+  border-radius: 6px;
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.studio-clip-picture {
+  display: block;
+  max-width: 100%;
+  max-height: 12rem;
+  margin: 0 auto 0.3rem;
+}
+
 // Timeline (src/ui/studioTimeline.ts): beside Home and left of the panel; above Home when narrow.
 .studio-timeline {
   display: none;

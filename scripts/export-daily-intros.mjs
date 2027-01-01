@@ -14,7 +14,8 @@
  *
  * A routine with an `outfit` (the skin's file name without .png) is choreographed for that outfit.
  * Skins with no routine of their own share the routines that have no `outfit`, handed out in turn.
- * A clip is recorded again when its skin or its routine has changed.
+ * A clip is recorded again when its skin or its routine has changed. A clip from another tool is left
+ * alone, unless --force asks for a recording instead; then the old one is kept in clips-replaced.
  *
  * A routine's `dancers` (count, formation, delay and their skins) dance along in a wider frame.
  *
@@ -32,7 +33,7 @@ import puppeteer from 'puppeteer';
 import { createServer } from 'vite';
 import introPaths from '../server/dailyIntroPaths.js';
 import introSkins from '../server/introSkins.js';
-import { readIntroFile, writeIntroFile } from './introFile.mjs';
+import { readIntroFile, replaceIntroFile, writeIntroFile } from './introFile.mjs';
 import { repackPng } from './repackPng.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -157,6 +158,11 @@ async function main() {
         console.log(`[intro] ${skin.name}: up to date ("${label}")`);
         continue;
       }
+      const imported = previous && previous.source?.type !== source.type;
+      if (imported && !args.force) {
+        console.log(`[intro] ${skin.name}: kept, it was made with another tool`);
+        continue;
+      }
       const started = Date.now();
       const dancerSkins = (group.dancers?.skins ?? []).map((skinPath) => {
         const dancer = allSkins.fileOf(skinPath);
@@ -164,7 +170,7 @@ async function main() {
         return fs.readFileSync(dancer);
       });
       const intro = await recordIntro(page, { label, skin: skinBytes, armModel: skin.armModel, dancerSkins, source, lighting: args.lighting });
-      writeIntroFile(file, intro);
+      (imported ? replaceIntroFile : writeIntroFile)(file, intro);
       made++;
       console.log(`[intro] ${skin.name} ("${label}"): ${routine.label}, ${intro.frames.length} frames, ${((Date.now() - started) / 1000).toFixed(1)}s`);
     }

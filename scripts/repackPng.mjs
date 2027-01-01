@@ -6,10 +6,10 @@
  */
 import zlib from 'node:zlib';
 
-const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+export const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const BYTES_PER_PIXEL = 4;
 
-function chunk(type, data) {
+export function chunk(type, data) {
   const out = Buffer.alloc(12 + data.length);
   out.writeUInt32BE(data.length, 0);
   out.write(type, 4, 'latin1');
@@ -33,16 +33,16 @@ function predict(filter, left, up, corner) {
   return filter === 4 ? paeth(left, up, corner) : 0;
 }
 
-/** Undo the row filters: plain RGBA rows, one after another. */
-function unfilter(data, stride, height) {
+/** Undo the row filters: plain rows, one after another. `step` is the bytes from one pixel to the next. */
+export function unfilter(data, stride, height, step = BYTES_PER_PIXEL) {
   const pixels = Buffer.alloc(stride * height);
   for (let y = 0; y < height; y++) {
     const filter = data[y * (stride + 1)];
     for (let x = 0; x < stride; x++) {
       const at = y * stride + x;
-      const left = x >= BYTES_PER_PIXEL ? pixels[at - BYTES_PER_PIXEL] : 0;
+      const left = x >= step ? pixels[at - step] : 0;
       const up = y > 0 ? pixels[at - stride] : 0;
-      const corner = x >= BYTES_PER_PIXEL && y > 0 ? pixels[at - stride - BYTES_PER_PIXEL] : 0;
+      const corner = x >= step && y > 0 ? pixels[at - stride - step] : 0;
       pixels[at] = data[y * (stride + 1) + 1 + x] + predict(filter, left, up, corner);
     }
   }
@@ -73,6 +73,15 @@ function filterRows(pixels, stride, height, filters) {
     }
   }
   return out;
+}
+
+/** Plain 8-bit RGBA rows as a PNG. */
+export function encodePng(pixels, width, height) {
+  const header = Buffer.from([0, 0, 0, 0, 0, 0, 0, 0, 8, 6, 0, 0, 0]);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  const data = zlib.deflateSync(filterRows(pixels, width * BYTES_PER_PIXEL, height, [0, 1, 2, 3, 4]));
+  return Buffer.concat([SIGNATURE, chunk('IHDR', header), chunk('IDAT', data), chunk('IEND', Buffer.alloc(0))]);
 }
 
 export function repackPng(png) {
