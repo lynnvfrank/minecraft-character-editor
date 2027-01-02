@@ -73,6 +73,7 @@ import {
 import type { WardrobeLayerKey } from './creator/wardrobeLayers';
 import { createColorActions, extractColorsFromSkin } from './creator/swatches';
 import { createSkinGalleryApi } from './creator/skinGallery';
+import { setDailyDressSkins } from './creator/skinSource';
 import { creatorScope } from './creator/lifecycle';
 import { buildSkinCheckPanel, isSkinCheckRoute } from './creator/skinCheckPanel';
 import { mountPanels, type CreatorPanel } from './creator/panels';
@@ -682,7 +683,7 @@ async function loadDailyDressSkins(): Promise<void> {
     const res = await fetch('/wardrobe/daily-dress/index.json');
     if (!res.ok || !(res.headers.get('content-type') ?? '').includes('json')) return;
     const skins = (await res.json()) as SkinEntry[];
-    if (Array.isArray(skins)) skinGalleryApi.setDailyDressSkins(skins);
+    if (Array.isArray(skins)) setDailyDressSkins(skins);
   } catch {
     // The panel keeps showing the editor's own skins.
   }
