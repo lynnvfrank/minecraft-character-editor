@@ -64,7 +64,7 @@ The animation GLB is committed, so a fresh clone runs even before step 2 finishe
 
 Three sample skins are bundled in `public/wardrobe/skins/`, so the app works right away. They are for testing only and must be replaced before any public release (see `docs/ATTRIBUTION-ASSESSMENT.md`). To add your own skin, put a 64x64 PNG in that folder and rerun `npm run dev`. Git ignores skins you add; their marked parts (`NAME.tags.json`) can be committed.
 
-If the Daily Dress Skin Styler is beside this repo, the dev server copies its skins into `public/wardrobe/daily-dress/` each time it starts, and the Wardrobe's Outfits panel can show them. Git ignores that folder too. `npm run build` copies everything in `public/`, so clear it before making a build to share.
+If the Daily Dress Skin Styler is beside this repo, the dev server copies its skins into `public/wardrobe/daily-dress/` each time it starts, and the Wardrobe's Outfits panel and piece lists can show them (a piece is cut from the whole skin as you put it on, so there are no piece files to make). Git ignores that folder too. `npm run build` copies everything in `public/`, so clear it before making a build to share.
 
 ## Build And Preview (Web)
 

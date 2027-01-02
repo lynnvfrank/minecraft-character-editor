@@ -168,11 +168,13 @@ body[data-route="preview"] .app-lower-left-panels {
 .creator-skin-none {
   margin: 0.25rem 0;
 }
-/* Front views are twice as tall as wide; the 3D pictures are square. */
-.creator-skin-selector .skin-preview canvas {
+/* Flat views come in the shape of their piece; the 3D pictures are square. */
+.creator-skin-selector .skin-preview canvas,
+.creator-wardrobe-library-item canvas {
   display: block;
+  width: 100%;
   height: 100%;
-  margin: 0 auto;
+  object-fit: contain;
   image-rendering: pixelated;
 }
 .creator-wardrobe-library-selector,

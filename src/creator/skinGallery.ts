@@ -9,6 +9,7 @@ import type { SkinEntry } from '../domain';
 import type { CreatorState } from '../state';
 import type { WardrobeApi } from './wardrobe';
 import { searchSkins } from '../domain/skinSearch';
+import { getDailyDressSkins, getShownSkinSource, onSkinSourceChange, renderSkinSourceButtons } from './skinSource';
 import { type SkinThumbnails, createSkinThumbnails } from './skinThumbnails';
 import { extractColorsFromSkin } from './swatches';
 import { creatorCanvasSlice, creatorSkinLoadSlice } from '../state/creatorSlices';
@@ -40,9 +41,6 @@ export type SkinGalleryDeps = {
 };
 
 let manifestOutfitSkins: SkinEntry[] = [];
-let dailyDressSkins: SkinEntry[] = [];
-type SkinSource = 'editor' | 'daily-dress';
-let shownSource: SkinSource = 'editor';
 let search = '';
 let thumbnails: SkinThumbnails | null = null;
 /** 3D thumbnails made this visit, by outfit id. Not stored: after a reload the skin image is shown. */
@@ -58,8 +56,6 @@ function savedOutfitSkins(): SkinEntry[] {
 export type SkinGalleryApi = {
   loadSkinFromPath: (path: string) => Promise<void>;
   setupCreatorSkinGallery: (skins: SkinEntry[]) => void;
-  /** The Daily Dress library; with none, the choice between the two isn't shown. */
-  setDailyDressSkins: (skins: SkinEntry[]) => void;
   renderOutfitsPanel: () => void;
   saveCurrentSkinToOutfits: () => Promise<void>;
   downloadCurrentSkin: () => void;
@@ -112,7 +108,8 @@ export function createSkinGalleryApi(deps: SkinGalleryDeps): SkinGalleryApi {
     const container = document.getElementById('creator-skin-selector');
     if (!container) return;
     const editorSkins = [...manifestOutfitSkins, ...savedOutfitSkins()];
-    const shown = searchSkins(shownSource === 'editor' ? editorSkins : dailyDressSkins, search);
+    const source = getShownSkinSource();
+    const shown = searchSkins(source === 'editor' ? editorSkins : getDailyDressSkins(), search);
     renderSources(editorSkins.length);
     bindSearch(container);
     const none = document.getElementById('creator-skin-none');
@@ -131,8 +128,8 @@ export function createSkinGalleryApi(deps: SkinGalleryDeps): SkinGalleryApi {
       btn.dataset.index = String(index);
       btn.setAttribute('aria-label', `Load skin: ${skin.label}`);
       btn.title = skin.label;
-      if (shownSource === 'daily-dress') {
-        thumbnails!.watch(btn, skin.path);
+      if (source === 'daily-dress') {
+        thumbnails!.watch(btn, { path: skin.path });
       } else {
         const img = document.createElement('img');
         img.src = skin.preview ?? skin.path;
@@ -156,30 +153,9 @@ export function createSkinGalleryApi(deps: SkinGalleryDeps): SkinGalleryApi {
   function renderSources(editorCount: number): void {
     const row = document.getElementById('creator-skin-sources');
     if (!row) return;
-    row.hidden = dailyDressSkins.length === 0;
-    const choices: [SkinSource, string, number][] = [
-      ['editor', 'Editor', editorCount],
-      ['daily-dress', 'Daily Dress', dailyDressSkins.length],
-    ];
-    if (row.childElementCount === 0) {
-      for (const [source] of choices) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'creator-arm-model-btn';
-        btn.addEventListener('click', () => {
-          if (shownSource === source) return;
-          shownSource = source;
-          renderOutfitsPanel();
-          document.getElementById('creator-skin-selector')?.scrollTo(0, 0);
-        });
-        row.appendChild(btn);
-      }
-    }
-    choices.forEach(([source, label, count], i) => {
-      const btn = row.children[i] as HTMLButtonElement;
-      btn.textContent = `${label} (${count})`;
-      btn.classList.toggle('active', source === shownSource);
-      btn.setAttribute('aria-pressed', String(source === shownSource));
+    renderSkinSourceButtons(row, {
+      editor: `Editor (${editorCount})`,
+      'daily-dress': `Daily Dress (${getDailyDressSkins().length})`,
     });
   }
 
@@ -268,11 +244,10 @@ export function createSkinGalleryApi(deps: SkinGalleryDeps): SkinGalleryApi {
     renderOutfitsPanel();
   }
 
-  function setDailyDressSkins(skins: SkinEntry[]): void {
-    dailyDressSkins = skins;
-    if (skins.length === 0) shownSource = 'editor';
+  onSkinSourceChange(() => {
     renderOutfitsPanel();
-  }
+    document.getElementById('creator-skin-selector')?.scrollTo(0, 0);
+  });
 
   async function saveCurrentSkinToOutfits(): Promise<void> {
     const dataUrl = exportTo64x64DataURL();
@@ -298,7 +273,6 @@ export function createSkinGalleryApi(deps: SkinGalleryDeps): SkinGalleryApi {
   return {
     loadSkinFromPath,
     setupCreatorSkinGallery,
-    setDailyDressSkins,
     renderOutfitsPanel,
     saveCurrentSkinToOutfits,
     downloadCurrentSkin,

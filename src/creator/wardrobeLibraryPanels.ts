@@ -1,5 +1,7 @@
 import type { SkinEntry } from '../domain';
+import type { LayerKey } from '../skin';
 import { createEl } from './dom';
+import { type SkinThumbnails, createSkinThumbnails, isKnownEmptyPiece } from './skinThumbnails';
 import { setWardrobeSelectorPanelHoverPreviewLayer } from './wardrobeHoverPreview';
 import {
   getWardrobeDualLibraryPair,
@@ -201,6 +203,15 @@ export function buildWardrobeLibraryPanels(): void {
         'aria-label': config.title,
       },
       createEl('div', { className: 'creator-wardrobe-library-header' }, config.title),
+      createEl('div', { className: 'creator-skin-sources', role: 'group', 'aria-label': 'Which skins to take pieces from', hidden: '' }),
+      createEl('input', {
+        className: 'creator-skin-search',
+        type: 'search',
+        placeholder: 'Search pieces',
+        'aria-label': `Search ${config.title}`,
+        autocomplete: 'off',
+      }),
+      createEl('p', { className: 'creator-skin-none', role: 'status', hidden: '' }),
       createEl(
         'div',
         {
@@ -228,13 +239,29 @@ type RenderWardrobeLibraryPanelOptions = {
   onHoverEnd?: () => void;
   includeNone?: boolean;
   noneLabel?: string;
+  /** The items are whole skins: draw just these layers of each, and leave out skins without them. */
+  drawLayers?: readonly LayerKey[];
 };
+
+const pieceThumbnails = new Map<string, SkinThumbnails>();
+
+/** Says so when a search leaves no pieces. */
+function updateNoMatches(container: HTMLElement): void {
+  const none = container.parentElement?.querySelector<HTMLElement>('.creator-skin-none');
+  if (!none) return;
+  const found = container.querySelector('[data-none="0"]') != null;
+  none.hidden = found;
+  none.textContent = found ? '' : 'No pieces match.';
+}
 
 export function renderWardrobeLibraryPanel(options: RenderWardrobeLibraryPanelOptions): void {
   const container = document.getElementById(options.selectorId);
   if (!container) return;
 
   container.innerHTML = '';
+  pieceThumbnails.get(options.selectorId)?.clear();
+  const thumbnails = options.drawLayers ? createSkinThumbnails(container) : null;
+  if (thumbnails) pieceThumbnails.set(options.selectorId, thumbnails);
   bindWardrobeLibraryNavigation(container);
   container.onmouseleave = () => {
     options.onHoverEnd?.();
@@ -249,6 +276,7 @@ export function renderWardrobeLibraryPanel(options: RenderWardrobeLibraryPanelOp
 
   entries.forEach((item) => {
     const isNone = item.isNone === true;
+    if (!isNone && options.drawLayers && isKnownEmptyPiece(item.path, options.drawLayers)) return;
     const isActive = isNone ? options.activeValue === null : item.path === options.activeValue;
 
     const btn = createEl(
@@ -270,6 +298,15 @@ export function renderWardrobeLibraryPanel(options: RenderWardrobeLibraryPanelOp
 
     if (isNone) {
       btn.appendChild(createEl('span', { className: 'creator-wardrobe-library-item-none-label' }, item.label));
+    } else if (thumbnails) {
+      thumbnails.watch(btn, {
+        path: item.path,
+        layers: options.drawLayers,
+        onEmpty: () => {
+          btn.remove();
+          updateNoMatches(container);
+        },
+      });
     } else {
       const img = createEl('img', {
         src: item.preview ?? item.path,
@@ -289,6 +326,7 @@ export function renderWardrobeLibraryPanel(options: RenderWardrobeLibraryPanelOp
     });
     container.appendChild(btn);
   });
+  updateNoMatches(container);
 }
 
 function bindWardrobeLibraryNavigation(container: HTMLElement): void {
