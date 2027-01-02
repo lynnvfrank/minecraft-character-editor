@@ -37,8 +37,8 @@ The shell is driven by **hash routing** (`hashchange` → `applyRoute()` in `src
 | **Hash** | `#/`, `#/home` (trailing slash normalized away) |
 | **`body` attribute** | `data-route="viewer"` |
 | **Primary trigger** | `location.hash` set to viewer hash; nav link “Viewer”; returning from Creator after exit animation |
-| **Enters from** | Creator (Home button / `transitionCreatorToViewer`), Preview (`#/`) |
-| **Exits to** | Creator (Design button → `transitionViewerToCreator` → camera move → `#/creator/...`), Preview (`#/preview`) |
+| **Enters from** | Creator and Studio (mode menu), Preview (`#/`) |
+| **Exits to** | Creator (mode menu → camera move → `#/creator/...`), Studio (mode menu), Preview (`#/preview`) |
 | **Behavior notes** | Full-width `#app` in `creator-view-wrapper`; animation manager + character AI can run; skin/animation selectors in controls bar |
 | **Core code** | `src/controllers/router.ts` (viewer branch), `src/main.ts` (`resumeHomeMode`, character load, startup), `src/controllers/animationLoop.ts` |
 | **World code** | Worlds made from schematics (`worlds/`, built by `npm run worlds`): `src/lib/schematic/`, `src/services/worlds.ts`, `src/controllers/blockWorldController.ts`, `src/viewer/schematicWorld.ts`, `src/ui/worldPanel.ts`; plain ground where none are built. Residents (who lives there): `src/domain/residents.ts`, `src/state/residentsStore.ts`, `src/ui/residentsPanel.ts`, applied by `src/controllers/crowdController.ts`. Resident life (wandering, greetings, plaza gatherings, night routine): `src/animation/crowd.ts`, `src/animation/crowdSocial.ts`, `src/animation/wander.ts`; saved combos danced by residents: `src/animation/crowdCombo.ts`, `src/controllers/crowdComboPlayer.ts`. Day and night: `src/lib/dayNight.ts`, `src/state/timeOfDay.ts`, `src/controllers/dayNightController.ts`, `src/ui/timeOfDayPanel.ts` |
@@ -67,8 +67,8 @@ flowchart LR
 | **Hash** | `#/creator`, `#/creator/wardrobe`, `#/creator/3d`, `#/creator/2d` |
 | **`body` attributes** | `data-route="creator"`, `data-edit-mode="<wardrobe|3d|2d>"` |
 | **Primary trigger** | After “Design” flow completes, `location.hash` becomes `#/creator/<currentEditMode>`; direct navigation to creator hash; `setEditMode` updates hash via `history.replaceState` while already on creator |
-| **Enters from** | Home (Design), Preview (nav to creator hash) |
-| **Exits to** | Home (`transitionCreatorToViewer`: optional `data-creator-exiting` on body, delay, then `#/`) |
+| **Enters from** | Home and Studio (mode menu), Preview (nav to creator hash) |
+| **Exits to** | Home or Studio (`exitCreator`: optional `data-creator-exiting` on body, delay, then `#/`) |
 | **Behavior notes** | `initCreator()` on first entry to route; shortcuts unregistered when leaving; leaving forces `navigate` tool and normalizes layer state for non-edit |
 | **Core code** | `src/controllers/router.ts` (creator branch), `src/controllers/transitions/creatorTransitionHandler.ts` (Design/Home transitions), `src/main.ts` (`updateCreator3DViewPlacement`), `src/controllers/creatorPreview.ts` (2D canvas → 3D texture sync); `src/creator.ts` (`setEditMode`, `getEditMode`, skin canvas, wardrobe); `src/creator/*.ts` (panels, brush, block editor) |
 | **Styles** | `src/styles/` — `body[data-route="creator"]`, `[data-edit-mode="..."]` for canvas visibility/layout |
@@ -77,12 +77,12 @@ flowchart LR
 ```mermaid
 flowchart LR
   subgraph enter_creator [Enter Creator]
-    D[Design button + camera transition]
+    D[Mode menu + camera transition]
     E[Nav / hash to #/creator/...]
   end
   C[Creator]
   enter_creator --> C
-  C -->|Home button| H[Home]
+  C -->|Mode menu| H[Home]
 ```
 
 ---
@@ -181,17 +181,16 @@ Submodes share **`route: creator`** and differ by `state.editMode` in `src/state
 
 ## Transition flow
 
-Design click and Home button transitions are coordinated by the **creator transition handler** (`src/controllers/transitions/creatorTransitionHandler.ts`):
+The **mode menu** (`src/ui/modeMenu.ts`), bottom left on every screen, names the current mode and flips up Home, Design and Studio. Its choice goes to `goTo(mode)` of the **creator transition handler** (`src/controllers/transitions/creatorTransitionHandler.ts`); to and from the studio there is no camera move, only the hash:
 
-1. **Design click** → `transitionHandler.enterCreator()` → waits for clip, stops animation manager, applies pose, animates camera, sets `location.hash` → `hashchange` → `syncModeMachineFromHash` → machine sends `GO_CREATOR` → entry runs `applyRoute`
-2. **Home button** → `transitionHandler.exitCreator()` → normalizes layers, sets tool, delay, sets `location.hash = '#/'` → `hashchange` → machine sends `GO_HOME` → entry runs `applyRoute`
+1. **Design, from Home** → `enterCreator()` → waits for clip, stops animation manager, applies pose, animates camera, sets `location.hash` → `hashchange` → `syncModeMachineFromHash` → machine sends `GO_CREATOR` → entry runs `applyRoute`
+2. **Home or Studio, from Design** → `exitCreator(hash)` → normalizes layers, sets tool, delay, sets `location.hash` → `hashchange` → machine sends `GO_HOME` → entry runs `applyRoute`
 
-The handler encapsulates `creatorTransitionInFlight` so buttons can show "Designing..." and disable during transitions. `applyRoute` remains the callback for applying UI and behavior; the machine continues to receive events via hash sync.
+The handler encapsulates `creatorTransitionInFlight` so the menu button waits during transitions. `applyRoute` remains the callback for applying UI and behavior; the machine continues to receive events via hash sync.
 
 ```mermaid
 flowchart LR
-  Design[Design click] --> TH[creatorTransitionHandler]
-  Home[Home button] --> TH
+  Menu[Mode menu] -->|goTo| TH[creatorTransitionHandler]
   TH -->|enterCreator| Hash1[location.hash = #/creator/...]
   TH -->|exitCreator| Hash2[location.hash = #/]
   Hash1 --> HC[hashchange]
@@ -221,9 +220,9 @@ flowchart TB
   CW <--> C2
   C3 <--> C2
 
-  CW -->|Home button| Home
-  C3 -->|Home button| Home
-  C2 -->|Home button| Home
+  CW -->|Mode menu| Home
+  C3 -->|Mode menu| Home
+  C2 -->|Mode menu| Home
 ```
 
 ---

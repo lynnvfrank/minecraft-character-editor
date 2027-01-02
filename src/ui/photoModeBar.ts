@@ -7,6 +7,7 @@
  * Snap uses the opaque stage capture (render and copy in one tick), so the shot is what is on
  * screen: residents, weather and the day/night light. The DOM (this bar) is never in the image.
  */
+import { createIcon } from '../creator/icons';
 import { captureFileName, extensionForMimeType, formatElapsed, MAX_RECORDING_MS } from '../lib/captureFiles';
 import { PHOTO_FOV_MAX, PHOTO_FOV_MIN, PHOTO_TILT_MAX, polaroidCaption, polaroidLayout } from '../lib/photoMode';
 import { canRecordCanvas, createCanvasRecorder } from './canvasRecorder';
@@ -96,7 +97,8 @@ export function createPhotoModeBar(deps: PhotoModeBarDeps) {
   const { mode } = deps;
 
   // --- Camera button (bottom-right stack, above Residents) ---
-  const openBtn = button('photo-mode-btn', '📷', 'Photo mode: hide the buttons and take pictures');
+  const openBtn = button('photo-mode-btn', '', 'Photo mode: hide the buttons and take pictures');
+  openBtn.append(createIcon('modeCamera', { width: 18, height: 18 }));
   openBtn.id = 'photo-mode-btn';
   openBtn.setAttribute('aria-label', 'Photo mode');
   openBtn.addEventListener('click', () => mode.enter());

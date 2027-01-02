@@ -466,7 +466,7 @@ function buildCreatorPanels(): void {
           { onSave: skinGalleryApi.saveCurrentSkinToOutfits, onDownload: skinGalleryApi.downloadCurrentSkin },
           scope
         );
-        // Outfits kept or deleted anywhere (Send to village, the Residents panel) show up here.
+        // Outfits kept or deleted anywhere (the Residents panel) show up here.
         scope.track(getOutfitsStore().subscribe(() => skinGalleryApi.renderOutfitsPanel()));
       },
     },

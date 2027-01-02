@@ -255,7 +255,7 @@ export function createSkinGalleryApi(deps: SkinGalleryDeps): SkinGalleryApi {
     const capture = getCapture3DThumbnail();
     const preview = capture ? await capture(128) : null;
     const result = getOutfitsStore().add({ dataUrl, armModel: getResolvedArmModel() ?? 'classic' });
-    publish(APP_EVENTS['app:creator:world-status'], { message: outfitSaveMessage(result.outcome, result.persisted) });
+    publish(APP_EVENTS['app:creator:save-status'], { message: outfitSaveMessage(result.outcome, result.persisted) });
     if (!result.outfit) return;
     if (preview && result.outcome === 'added') outfitPreviews.set(result.outfit.id, preview);
     requestAnimationFrame(() => renderOutfitsPanel());

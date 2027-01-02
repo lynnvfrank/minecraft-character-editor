@@ -4,6 +4,8 @@
 
 .residents-btn {
   position: fixed;
+  display: grid;
+  place-items: center;
   right: 12px;
   bottom: 100px;
   z-index: 50;

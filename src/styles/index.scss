@@ -21,6 +21,7 @@
 @use 'app-shell';
 @use 'viewer-controls';
 @use 'about';
+@use 'flip-menu';
 @use 'move-panel';
 @use 'selection';
 @use 'studio';
@@ -34,5 +35,4 @@
 @use 'weather';
 @use 'world';
 @use 'save-share';
-@use 'hold-panel';
 @use 'photo-mode';

@@ -54,7 +54,7 @@ export function createWeatherPanel(deps: WeatherPanelDeps) {
     button.setAttribute('aria-label', WEATHER_LABELS[mode]);
     button.addEventListener('click', (e) => {
       store.setMode(mode);
-      // After a mouse/touch click, give the keyboard back to the Move panel (arrows / WASD walk).
+      // After a mouse/touch click, give the keyboard back to the camera (arrows / WASD).
       if (e.detail > 0) button.blur();
     });
     buttons.set(mode, button);

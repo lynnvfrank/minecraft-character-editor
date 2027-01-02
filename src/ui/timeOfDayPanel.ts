@@ -1,10 +1,11 @@
 /**
  * Home-view "Time of day" control: a sun/moon icon, a 0–24 h slider, the time as a friendly label,
  * and an Auto toggle that lets the day run by itself. A small pill at the bottom center, clear of
- * the Move panels (top left), the Design/Studio buttons (bottom left) and the round buttons
+ * the Move panels (top left), the mode menu (bottom left) and the round buttons
  * (bottom right). It only reads and writes the time-of-day store (state/timeOfDay.ts); the
  * lighting itself is controllers/dayNightController.ts.
  */
+import { createIcon } from '../creator/icons';
 import { formatTimeOfDay, isNightTime, partOfDay, wrapHours } from '../lib/dayNight';
 
 export type TimeOfDayPanelDeps = {
@@ -15,11 +16,6 @@ export type TimeOfDayPanelDeps = {
     subscribe: (listener: () => void) => () => void;
   };
 };
-
-const SUN_SVG =
-  '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></g></svg>';
-const MOON_SVG =
-  '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="currentColor"/></svg>';
 
 /** Slider resolution: a quarter of an hour. */
 const SLIDER_STEP = 0.25;
@@ -54,7 +50,7 @@ export function createTimeOfDayPanel(deps: TimeOfDayPanelDeps) {
   auto.textContent = 'Auto';
 
   root.append(icon, slider, label, auto);
-  // Same layer as the Move panels and the Design button.
+  // Same layer as the Move panel and the mode menu.
   (document.getElementById('app-lower-left-panels')?.parentElement ?? document.body).appendChild(root);
 
   let shownNight: boolean | null = null;
@@ -74,7 +70,7 @@ export function createTimeOfDayPanel(deps: TimeOfDayPanelDeps) {
     const night = isNightTime(time);
     if (night !== shownNight) {
       shownNight = night;
-      icon.innerHTML = night ? MOON_SVG : SUN_SVG;
+      icon.replaceChildren(createIcon(night ? 'moon' : 'sun', { width: 18, height: 18 }));
       root.classList.toggle('is-night', night);
     }
     if (isAuto !== shownAuto) {
@@ -86,7 +82,7 @@ export function createTimeOfDayPanel(deps: TimeOfDayPanelDeps) {
   }
 
   slider.addEventListener('input', () => store.setTime(Number(slider.value)));
-  // After a mouse/touch drag, give the keyboard back to the Move panel (arrows / WASD walk).
+  // After a mouse/touch drag, give the keyboard back to the camera (arrows / WASD).
   // Keyboard users keep focus, so arrow keys go on nudging the time.
   let pointerDrag = false;
   slider.addEventListener('pointerdown', () => (pointerDrag = true));

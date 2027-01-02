@@ -1,3 +1,5 @@
+import { createFlipUpMenu, type FlipUpMenu } from './flipUpMenu';
+
 /**
  * Home-view world picker: the worlds built from schematics on this computer (scripts/build-worlds.ts).
  * It sits in the time-of-day pill, and opens the last one used or else the first. Without any worlds
@@ -12,15 +14,10 @@ export type WorldPanelDeps = {
 };
 
 export function createWorldPanel({ storage, list, show }: WorldPanelDeps): void {
-  const picker = document.createElement('select');
-  picker.id = 'world-picker';
-  picker.className = 'world-picker';
-  picker.title = 'Choose where everyone is';
-  picker.setAttribute('aria-label', 'World');
-
+  let picker: FlipUpMenu | null = null;
   let shown = '';
   async function go(id: string): Promise<void> {
-    picker.disabled = true;
+    if (picker) picker.button.disabled = true;
     try {
       await show(id);
       shown = id;
@@ -28,19 +25,27 @@ export function createWorldPanel({ storage, list, show }: WorldPanelDeps): void 
     } catch (error) {
       console.error('Could not open the world', id, error);
     }
-    picker.value = shown;
-    picker.disabled = false;
+    if (!picker) return;
+    picker.setChosen(shown || id);
+    picker.button.disabled = false;
   }
-  picker.addEventListener('change', () => {
-    void go(picker.value);
-    picker.blur(); // the arrow keys belong to the Move panel
-  });
 
   void list().then((worlds) => {
     if (worlds.length === 0) return;
-    for (const { id, name } of worlds) picker.add(new Option(name, id));
-    document.getElementById('time-of-day-panel')?.prepend(picker);
+    const root = document.createElement('div');
+    root.id = 'world-picker';
+    root.className = 'world-picker';
+    picker = createFlipUpMenu(root, {
+      label: 'Choose where everyone is',
+      items: worlds.map(({ id, name }) => ({ id, label: name, icon: 'place' })),
+      onPick: (id) => {
+        if (id !== shown) void go(id);
+      },
+    });
+    document.getElementById('time-of-day-panel')?.prepend(root);
     const last = storage?.getItem(KEY);
-    void go((worlds.find((w) => w.id === last) ?? worlds[0]!).id);
+    const first = (worlds.find((w) => w.id === last) ?? worlds[0]!).id;
+    picker.setChosen(first);
+    void go(first);
   });
 }

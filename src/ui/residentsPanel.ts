@@ -29,6 +29,7 @@ import {
   toggleResident,
 } from '../domain/residents';
 
+import { createIcon } from '../creator/icons';
 import { isOutfitDataUrl } from '../domain/outfits';
 
 type SkinEntry = {
@@ -77,7 +78,8 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, te
 export function createResidentsPanel(deps: ResidentsPanelDeps) {
   const random = deps.random ?? Math.random;
 
-  const openBtn = el('button', 'residents-btn', '👥');
+  const openBtn = el('button', 'residents-btn');
+  openBtn.append(createIcon('residents', { width: 18, height: 18 }));
   openBtn.type = 'button';
   openBtn.id = 'residents-btn';
   openBtn.title = 'Residents';

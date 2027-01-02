@@ -97,28 +97,6 @@ export function toggleResident(
   return { roster: [...current, skin], outcome: 'added' };
 }
 
-export type AddResidentOutcome = 'added' | 'already' | 'full' | 'unknown';
-
-/**
- * Move one skin in (the creator's "Send to village"). Starts from the stored roster or, with
- * nothing stored, from whoever is in the world right now, like the Residents panel does.
- * Refused (outcome says why, `roster` is that starting roster) when the skin doesn't exist or
- * the village is at its cap; 'already' when it lives there.
- */
-export function addResident(
-  stored: readonly string[] | null,
-  present: readonly string[],
-  available: readonly string[],
-  cap: number,
-  skin: string
-): { roster: string[]; outcome: AddResidentOutcome } {
-  const roster = normalizeRoster(stored ?? present, available, cap);
-  if (!available.includes(skin)) return { roster, outcome: 'unknown' };
-  if (roster.includes(skin)) return { roster, outcome: 'already' };
-  if (roster.length >= cap) return { roster, outcome: 'full' };
-  return { roster: [...roster, skin], outcome: 'added' };
-}
-
 /** "Everyone": keep who is there and fill the free places in list order, up to the cap. */
 export function fillRoster(roster: readonly string[], available: readonly string[], cap: number): string[] {
   return normalizeRoster([...roster, ...available], available, cap);
