@@ -15,7 +15,7 @@
  * of its state, which the section supplies through the optional `summary` hook and updates by
  * calling `refresh()` from its own render.
  */
-import { studioSectionIndex, isStudioSectionId, type StudioSectionId } from '../lib/studioSections';
+import { studioSectionIndex, studioSectionSide, isStudioSectionId, type StudioSectionId } from '../lib/studioSections';
 import { createStudioSectionsStore, type StudioSectionsStore } from '../state/studioSections';
 
 let sharedStore: StudioSectionsStore | null = null;
@@ -110,12 +110,14 @@ export function createCollapsibleSection(options: CollapsibleSectionOptions): Co
 }
 
 /**
- * Put a section into the studio panel at its place in STUDIO_SECTION_ORDER, whatever order the
- * modules are created in. The panel header (and anything else that isn't a section) stays on top.
+ * Put a section into its studio panel (`panel` is the right one; the left one is beside it) at its
+ * place in STUDIO_SECTION_ORDER, whatever order the modules are created in. The panel header (and anything else that isn't a section) stays on top.
  */
-export function mountStudioSection(mount: HTMLElement | null, section: HTMLElement): void {
-  if (!mount) return;
+export function mountStudioSection(panel: HTMLElement | null, section: HTMLElement): void {
+  if (!panel) return;
   const id = section.dataset.studioSection;
+  const left = isStudioSectionId(id) && studioSectionSide(id) === 'left';
+  const mount = (left && panel.parentElement?.querySelector<HTMLElement>('#studio-panel-left')) || panel;
   const index = isStudioSectionId(id) ? studioSectionIndex(id) : Number.POSITIVE_INFINITY;
   for (const child of Array.from(mount.children)) {
     const other = (child as HTMLElement).dataset?.studioSection;

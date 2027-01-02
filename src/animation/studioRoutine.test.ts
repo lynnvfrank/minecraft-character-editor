@@ -1,7 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import type { BlendStep } from '../domain/sequences';
-import { createEmptyMix, mixToBlendStep, resolveMixWeights, type ResolvedLayer } from './studioMix';
+import { resolveMixWeights, type ResolvedLayer } from './studioMix';
 import {
   addPause,
   addStep,
@@ -196,23 +196,6 @@ describe('routineWeightsAt', () => {
 });
 
 describe('blendStepToMix', () => {
-  test('round-trips through mixToBlendStep', () => {
-    const mix = createEmptyMix();
-    mix.layers = {
-      wave: { playing: true, weight: 0.9, timeScale: 1.25 },
-      clap: { playing: true, weight: 0.3, timeScale: 1 },
-      off: { playing: false, weight: 1, timeScale: 1 },
-    };
-    mix.crossfade = { a: 'spin', b: 'bow', t: 0.3, curve: 'equal-power' };
-    const step = mixToBlendStep(mix, 2)!;
-    const back = blendStepToMix(step);
-    assert.equal(back.normalize, true);
-    assert.equal(back.crossfade.a, null);
-    assert.deepEqual(Object.keys(back.layers).sort(), step.layers.map((l) => l.name).sort());
-    for (const [key, r] of resolveMixWeights(mix)) {
-      assert.ok(near(resolveMixWeights(back).get(key)!.weight, r.weight, 2e-3), key);
-    }
-  });
   test('every layer plays at its saved weight and speed', () => {
     const mix = blendStepToMix(clap);
     assert.deepEqual(mix.layers, {

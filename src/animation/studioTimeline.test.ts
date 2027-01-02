@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dropIndex, moveStepTo, rulerTicks, snapTime, splitStep, splittableStep, stepEdges } from './studioTimeline';
+import { canMixInto, dropIndex, dropPlace, mixSteps, moveStepTo, rulerTicks, snapTime, splitStep, splittableStep, stepEdges } from './studioTimeline';
 import { routineMomentAt } from './routineMoment';
 import { totalDuration, type RoutineStep } from './studioRoutine';
 
@@ -45,4 +45,33 @@ test('steps too short to split are left alone', () => {
   assert.equal(splitStep(steps, 2.9, () => 1), steps);
   assert.equal(splittableStep(steps, 4), null);
   assert.deepEqual(splitStep([{ type: 'pause', duration: 1 }], 0.5, () => 1), [{ type: 'pause', duration: 0.5 }, { type: 'pause', duration: 0.5 }]);
+});
+
+test('the middle of a move takes a drop as a mix, its ends put it beside', () => {
+  const at = (t: number, from = -1, ok = true) => dropPlace(steps, from, t, () => ok);
+  assert.deepEqual(at(2), { into: 1 });
+  assert.deepEqual(at(1.2), { before: 1 });
+  assert.deepEqual(at(2.9), { before: 2 });
+  assert.deepEqual(at(9), { before: 3 });
+  assert.ok('before' in at(2, 1), 'not into itself');
+  assert.ok('before' in at(2, -1, false), 'not where it cannot mix');
+});
+
+test('mixing two moves keeps the place and length of the one it landed on', () => {
+  const [mixed, rest] = mixSteps(steps, 2, 1).slice(1) as RoutineStep[];
+  assert.equal(rest, undefined);
+  assert.equal(mixed!.duration, 2);
+  assert.deepEqual(mixed!.type === 'blend' && mixed!.layers.map((l) => [l.name, l.weight]), [['b', 0.5], ['c', 0.5]]);
+  const same = mixSteps([step('a', 1), step('a', 2)], 0, 1);
+  assert.deepEqual(same[0]!.type === 'blend' && same[0]!.layers, [{ name: 'a', weight: 1 }]);
+  assert.equal(mixSteps(steps, 1, 1), steps);
+});
+
+test('a move can take another that is new to it, up to the limit', () => {
+  assert.equal(canMixInto(steps[0], ['b']), true);
+  assert.equal(canMixInto(steps[0], ['a']), false);
+  assert.equal(canMixInto(steps[0], []), false);
+  assert.equal(canMixInto(undefined, ['b']), false);
+  const full: RoutineStep = { type: 'blend', duration: 1, layers: [...'abcdefgh'].map((name) => ({ name, weight: 1 / 8 })) };
+  assert.equal(canMixInto(full, ['z']), false);
 });

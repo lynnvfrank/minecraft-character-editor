@@ -7,9 +7,37 @@
 
 .studio-intros-actions {
   flex-wrap: wrap;
+  margin-top: 0.4rem;
 
   > .studio-btn {
     flex: 1 1 auto;
+  }
+}
+
+.studio-intros-ask {
+  margin-top: 0.45rem;
+  padding: 0.5rem;
+  border: 1px solid rgba(255, 170, 60, 0.7);
+  border-radius: 6px;
+  background: rgba(255, 190, 90, 0.16);
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.studio-intros-question {
+  margin: 0 0 0.4rem;
+  font-size: 0.8rem;
+}
+
+.studio-more {
+  margin-top: 0.5rem;
+  font-size: 0.8rem;
+
+  > summary {
+    cursor: pointer;
+    margin-bottom: 0.35rem;
   }
 }
 

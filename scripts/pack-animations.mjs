@@ -4,6 +4,7 @@
  * standalone, drop-in reusable FBX files (see docs/ATTRIBUTION-ASSESSMENT.md §2).
  * Also retargets the Quaternius Universal Animation Library 1 and 2 (CC0) clips picked in
  * assets-src/animations/quaternius/clips.json onto the Running boy rig (scripts/lib/retarget-ual.mjs).
+ * and adds the moves we made ourselves (scripts/lib/own-moves.mjs).
  *
  * Source:  assets-src/animations/*.fbx   (not shipped; falls back to public/animations/)
  *          assets-src/animations/quaternius/UAL1_Standard.glb, UAL2_Standard.glb + clips.json
@@ -20,6 +21,7 @@ import * as THREE from 'three';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { retargetUalClips } from './lib/retarget-ual.mjs';
+import { OWN_MOVES, buildOwnMoves } from './lib/own-moves.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SRC_CANDIDATES = [path.join(ROOT, 'assets-src', 'animations'), path.join(ROOT, 'public', 'animations')];
@@ -99,6 +101,11 @@ if (fs.existsSync(ualConfigPath)) {
       manifest.push({ path: GLB_URL, key: clip.name, label: pack.clips[i].label });
     }
     console.log(`[pack-animations] ${ualClips.length} Quaternius clips retargeted from ${pack.source}`);
+  }
+  for (const [i, clip] of buildOwnMoves(rig).entries()) {
+    if (taken.has(clip.name)) throw new Error(`[pack-animations] Own move key "${clip.name}" is already used`);
+    clips.push(clip);
+    manifest.push({ path: GLB_URL, key: clip.name, label: OWN_MOVES[i].label });
   }
 }
 

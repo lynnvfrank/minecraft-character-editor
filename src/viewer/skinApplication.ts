@@ -214,6 +214,8 @@ export function applySkinToModel(
         if (!m) return;
         const mat = m as THREE.MeshPhongMaterial;
         mat.map = texture;
+        // Skins are matte: on flat block faces a highlight covers a whole face at once and washes it out.
+        mat.specular?.setScalar(0);
         sampleInsideTriangles(mat);
 
         switch (alphaMode) {

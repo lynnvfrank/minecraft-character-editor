@@ -30,7 +30,9 @@ export function createGroupDanceStore(storage: KeyValueStorage | null) {
       if (
         next.count === settings.count &&
         next.formation === settings.formation &&
-        next.offsetSec === settings.offsetSec
+        next.offsetSec === settings.offsetSec &&
+        next.enterSec === settings.enterSec &&
+        next.leaveSec === settings.leaveSec
       ) {
         return;
       }

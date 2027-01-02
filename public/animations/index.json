@@ -453,5 +453,25 @@
     "path": "/animations/animations.glb",
     "key": "shield-up",
     "label": "Shield Up"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "deep-bow",
+    "label": "Deep Bow"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "front-kick",
+    "label": "Front Kick"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "spin-kick",
+    "label": "Spin Kick"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "karate-chop",
+    "label": "Karate Chop"
   }
 ]

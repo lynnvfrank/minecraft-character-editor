@@ -90,6 +90,11 @@ export const MOVE_INFO: Record<string, { emoji: string; label: string }> = {
   'sword-block': { emoji: '🤺', label: 'Sword Block' },
   'sword-dash': { emoji: '⚡', label: 'Sword Dash' },
   'shield-up': { emoji: '🛡️', label: 'Shield Up' },
+  // Our own, see scripts/lib/own-moves.mjs
+  'deep-bow': { emoji: '🙏', label: 'Deep Bow' },
+  'front-kick': { emoji: '🦵', label: 'Front Kick' },
+  'spin-kick': { emoji: '🦶', label: 'Spin Kick' },
+  'karate-chop': { emoji: '🥋', label: 'Karate Chop' },
 };
 
 /** Movement building blocks (turns, walk phases): not fun on their own. */

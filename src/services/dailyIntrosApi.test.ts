@@ -81,6 +81,25 @@ test('an id that is taken by another intro gets a number', async () => {
   assert.equal(reply.intro.id, 'sass-2');
 });
 
+test('an intro for any outfit is saved by its id, and never over an outfit’s own', async () => {
+  const shared = { id: 'my-dance', label: 'My dance', steps: [step] };
+  assert.deepEqual((await (await post('', shared)).json()).intro, shared);
+  assert.equal(saved().at(-1).id, 'my-dance');
+  const count = saved().length;
+  assert.equal((await (await post('', { ...shared, label: 'Better' })).json()).intro.label, 'Better');
+  assert.equal(saved().length, count);
+  assert.equal((await (await post('', { ...shared, id: 'blush' })).json()).intro.id, 'blush-2');
+  assert.deepEqual(saved().find((r: { id: string }) => r.id === 'blush').outfit, 'blush-skin');
+});
+
+test('a saved intro can be deleted, but not the last one for any outfit', async () => {
+  assert.equal((await post('/delete', { id: 'nobody' })).status, 404);
+  for (const id of ['my-dance', 'blush-2']) assert.equal((await post('/delete', { id })).status, 200);
+  assert.equal(saved().some((r: { id: string }) => r.id === 'my-dance'), false);
+  assert.equal((await post('/delete', { id: 'sass' })).status, 409);
+  assert.equal(saved().some((r: { id: string }) => r.id === 'sass'), true);
+});
+
 test('broken intros are refused and change nothing', async () => {
   const was = fs.readFileSync(file(), 'utf8');
   const bad = [
@@ -88,7 +107,7 @@ test('broken intros are refused and change nothing', async () => {
     { ...intro, steps: [{ ...step, duration: 999 }] },
     { ...intro, steps: [{ ...step, layers: [{ name: '../x', weight: 1 }] }] },
     { ...intro, outfit: '../../secret' },
-    { ...intro, outfit: undefined },
+    { ...intro, outfit: 7 },
     { ...intro, dancers: { count: 1, formation: 'line', offsetSec: 0, skins: ['https://example.com/a.png'] } },
     { ...intro, camera: [{ t: 'soon' }] },
   ];
@@ -98,8 +117,18 @@ test('broken intros are refused and change nothing', async () => {
 });
 
 test('backup dancers are kept', async () => {
-  const dancers = { count: 1, formation: 'triangle', offsetSec: 0.25, skins: ['/wardrobe/skins/a.png'] };
+  const dancers = { count: 1, formation: 'triangle', offsetSec: 0.25, enterSec: 1, leaveSec: 3, skins: ['/wardrobe/skins/a.png'] };
   assert.deepEqual((await (await post('', { ...intro, dancers })).json()).intro.dancers, dancers);
+});
+
+test('music and backdrop are kept, and only when they make sense', async () => {
+  const scenery = { music: { groove: 'disco', bpm: 110, bounce: 0.5 }, backdrop: { id: 'custom', color: '#112233', floor: false } };
+  const shared = { id: 'with-music', label: 'With music', steps: [step], ...scenery };
+  assert.deepEqual((await (await post('', shared)).json()).intro, shared);
+  for (const bad of [{ music: { groove: 'disco' } }, { music: { groove: '../x', bpm: 100 } }, { backdrop: { id: 'custom', color: 'red' } }, { backdrop: 'sunset' }]) {
+    assert.equal((await post('', { ...shared, ...bad })).status, 400);
+  }
+  assert.equal((await post('/delete', { id: 'with-music' })).status, 200);
 });
 
 test('only wardrobe skins are served and recorded', async () => {

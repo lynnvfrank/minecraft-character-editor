@@ -146,9 +146,9 @@ async function main() {
         ? routines.find((r) => r.id === args.routine)
         : routines.find((r) => r.outfit === skin.name) ?? shared[index % shared.length];
       if (!routine) throw new Error(args.routine ? `No routine "${args.routine}"` : 'No routine without an outfit to fall back on');
-      const { steps, camera = [], dancers } = routine;
+      const { steps, camera = [], dancers, music, backdrop } = routine;
       const group = dancers?.count ? { dancers } : {};
-      const source = { type: 'blockygotchi-intro/1', routine: routine.id, armModel: skin.armModel, steps, camera, ...group };
+      const source = { type: 'blockygotchi-intro/1', routine: routine.id, armModel: skin.armModel, steps, camera, ...group, ...(music ? { music } : {}), ...(backdrop ? { backdrop } : {}) };
       const skinBytes = fs.readFileSync(path.join(args.wardrobe, skin.file));
       const file = path.join(args.out, `${skin.name}.intro`);
       const previous = fs.existsSync(file) ? readIntroFile(file) : null;

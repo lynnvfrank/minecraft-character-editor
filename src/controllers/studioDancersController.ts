@@ -25,6 +25,7 @@ import { logger } from '../lib';
 import type { RoutineMoment } from '../animation/routineMoment';
 import { createSnapshotHistory } from '../lib/snapshotHistory';
 import {
+  dancerPresence,
   formationOffsets,
   groupFraming,
   groupShot,
@@ -56,6 +57,8 @@ export type StudioDancersDeps = {
   getLeadWeights: () => ClipWeights;
   /** The routine on screen `offset` seconds from now, so a delayed dancer is exactly that far behind. */
   getRoutineNear?: (offset: number) => RoutineMoment | null;
+  /** Seconds into the routine on screen, or null without one; dancers can come and go in it. */
+  getRoutineTime?: () => number | null;
   /** Visual heading of the lead (radians). */
   getFacing: () => number;
   getSettings: () => GroupDanceSettings;
@@ -93,7 +96,31 @@ type Slot = {
   /** loadCharacter was called, so a character with this id will show up in the scene. */
   requested: boolean;
   waited: number;
+  /** How much of it shows, or null before it was ever set. */
+  shown: number | null;
 };
+
+type Look = { opacity: number; transparent: boolean; alphaTest: number };
+const ownLook = new WeakMap<THREE.Material, Look>();
+
+/** Show `amount` (0 to 1) of a dancer. */
+function fade(dancer: CharacterState, amount: number): void {
+  dancer.container.visible = amount > 0;
+  dancer.container.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      const look = ownLook.get(mat) ?? { opacity: mat.opacity, transparent: mat.transparent, alphaTest: mat.alphaTest };
+      ownLook.set(mat, look);
+      const transparent = look.transparent || amount < 1;
+      if (mat.transparent !== transparent) mat.needsUpdate = true;
+      mat.transparent = transparent;
+      mat.opacity = look.opacity * amount;
+      // Skin layers cut out their empty pixels; a half-faded one must not be cut out with them.
+      if (amount > 0) mat.alphaTest = look.alphaTest * amount;
+    }
+  });
+}
 
 export function createStudioDancersController(deps: StudioDancersDeps) {
   const random = deps.random ?? Math.random;
@@ -167,7 +194,7 @@ export function createStudioDancersController(deps: StudioDancersDeps) {
       random,
     });
     if (!skin) return false;
-    const slot: Slot = { id: `studio-dancer-${++serial}`, skin, char: null, requested: false, waited: 0 };
+    const slot: Slot = { id: `studio-dancer-${++serial}`, skin, char: null, requested: false, waited: 0, shown: null };
     slots.push(slot);
     deps.resolveModelPath(skin).then(
       (modelPath) => {
@@ -265,7 +292,7 @@ export function createStudioDancersController(deps: StudioDancersDeps) {
   }
 
   /** Every frame, on every route (off stage it only cleans up). Call after the studio's own update. */
-  function update(delta: number, route: Route, leadWeights: ClipWeights = deps.getLeadWeights(), routineNear = deps.getRoutineNear): void {
+  function update(delta: number, route: Route, leadWeights: ClipWeights = deps.getLeadWeights(), routineNear = deps.getRoutineNear, time = deps.getRoutineTime?.() ?? null): void {
     adoptLoaded();
     const lead = deps.getLead();
     const settings = deps.getSettings();
@@ -334,7 +361,8 @@ export function createStudioDancersController(deps: StudioDancersDeps) {
       const d = stageToWorld(offset, yaw);
       dancer.container.position.set(p.x + d.x, p.y, p.z + d.z);
       dancer.model.rotation.copy(lead.model.rotation);
-      dancer.container.visible = true;
+      const shown = dancerPresence(time, settings);
+      if (shown !== slot.shown) fade(dancer, (slot.shown = shown));
       if (moment) poseAt(dancer, moment);
       else pose(dancer, lead, weights, offsetSec, delta);
     });

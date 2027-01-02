@@ -67,6 +67,14 @@
   }
 }
 
+// The studio's timeline runs to the lower right corner.
+body[data-route='studio'] .theme-toggle-btn {
+  top: 12px;
+  right: auto;
+  bottom: auto;
+  left: calc(var(--studio-left) + 1.5rem);
+}
+
 // Creator fills the right edge with panels; use the empty strip right of the left panel column.
 body[data-route='creator'] .theme-toggle-btn {
   right: auto;

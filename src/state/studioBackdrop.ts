@@ -46,6 +46,12 @@ export function createStudioBackdropStore(storage: KeyValueStorage | null) {
       if (!color || (color === settings.customColor && settings.id === CUSTOM_BACKDROP_ID)) return;
       commit({ ...settings, id: CUSTOM_BACKDROP_ID, customColor: color });
     },
+    /** Put a whole choice in place; what is not valid becomes the default. */
+    replace(choice: BackdropSettings): void {
+      const next = parseBackdropSettings(JSON.stringify(choice));
+      if (next.id === settings.id && next.customColor === settings.customColor && next.floor === settings.floor) return;
+      commit(next);
+    },
     setFloor(floor: boolean): void {
       if (floor === settings.floor) return;
       commit({ ...settings, floor });

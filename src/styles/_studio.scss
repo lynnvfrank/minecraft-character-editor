@@ -19,15 +19,31 @@ body[data-route='studio'] #enter-studio-btn {
   margin-top: 0;
 }
 
+// The left panel puts a dance together, above Home; the timeline runs along the bottom beside it;
+// the right panel has the details and ends above the timeline.
+body {
+  --studio-left: clamp(210px, 25vw, 310px);
+  --studio-right: clamp(210px, 25vw, 320px);
+}
+@media (max-width: 480px) {
+  body {
+    --studio-left: calc(50vw - 1rem);
+    --studio-right: calc(50vw - 1rem);
+  }
+}
+
+body[data-route='studio'] .app-lower-left-panels {
+  width: var(--studio-left);
+}
+
 .studio-panel {
   display: none;
   position: absolute;
   top: 0.75rem;
   right: 0.75rem;
-  bottom: 0.75rem;
+  bottom: calc(var(--studio-timeline-height, 4rem) + 1.5rem);
   z-index: 20;
-  width: 340px;
-  max-width: calc(100% - 1.5rem);
+  width: var(--studio-right);
   box-sizing: border-box;
   flex-direction: column;
   background: rgba(var(--panel-rgb), 0.92);
@@ -44,6 +60,14 @@ body[data-route='studio'] #enter-studio-btn {
 body[data-route='studio'] .studio-panel {
   display: flex;
   animation: creator-slide-in-right 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+body[data-route='studio'] .studio-panel--left {
+  left: 0.75rem;
+  right: auto;
+  bottom: 5.5rem;
+  width: var(--studio-left);
+  animation-name: creator-slide-in-left;
 }
 
 .studio-header {
@@ -318,121 +342,9 @@ body[data-route='studio'] .studio-panel {
   accent-color: #6f8cff;
 }
 
-// --- Crossfade -------------------------------------------------------------
-.studio-xf-picks {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 0.3rem 0.4rem;
-  align-items: center;
-}
-
-.studio-xf-tag {
-  font-weight: 700;
-  width: 1.1rem;
-  text-align: center;
-}
-
-.studio-xf-row {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  margin-top: 0.45rem;
-
-  .studio-value {
-    flex-basis: 2.4rem;
-    text-align: center;
-  }
-}
-
-.studio-range--wide {
-  height: 1.4rem;
-}
-
-.studio-xf-opts {
-  display: flex;
-  gap: 0.4rem;
-  margin-top: 0.4rem;
-}
-
-// --- Routine ---------------------------------------------------------------
+// --- The chosen move --------------------------------------------------------
 .studio-routine .studio-row {
   flex-wrap: wrap;
-}
-
-.studio-steps {
-  list-style: none;
-  margin: 0.45rem 0 0;
-  padding: 0;
-  max-height: 9.5rem;
-  overflow-y: auto;
-
-  &[hidden] {
-    display: none;
-  }
-}
-
-.studio-step {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.15rem 0.2rem;
-  border: 1px solid transparent;
-  border-radius: 6px;
-
-  &.selected {
-    border-color: rgba(111, 140, 255, 0.45);
-  }
-
-  // The step playing in the preview.
-  &.active {
-    background: rgba(111, 140, 255, 0.28);
-  }
-
-  .studio-btn--icon {
-    width: 1.5rem;
-    height: 1.5rem;
-    font-size: 0.7rem;
-  }
-
-  .studio-input--num {
-    flex-basis: 3.6rem;
-    padding: 0.15rem 0.3rem;
-  }
-}
-
-.studio-step-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding: 0.15rem 0.2rem;
-  border: 0;
-  border-radius: 4px;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-
-  &:focus-visible {
-    outline: 2px solid rgba(var(--fg-rgb), 0.45);
-  }
-}
-
-.studio-routine-foot {
-  margin-top: 0.4rem;
-
-  &[hidden] {
-    display: none;
-  }
-}
-
-.studio-routine-total {
-  flex: 1;
-  font-size: 0.75rem;
-  font-variant-numeric: tabular-nums;
-  opacity: 0.85;
 }
 
 .studio-btn--save {
@@ -503,13 +415,11 @@ body[data-route='studio'] .studio-panel {
     display: none;
   }
 
-  // Weight/speed sliders only for clips that are playing (keeps the long list compact).
-  &:not(.playing) .studio-clip-slider {
-    display: none;
-  }
 }
 
 .studio-clip-top {
+  cursor: grab;
+  user-select: none;
   display: flex;
   align-items: center;
   gap: 0.45rem;
@@ -521,26 +431,6 @@ body[data-route='studio'] .studio-panel {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-// Applied weight: a small bar plus the percentage.
-.studio-meter {
-  --w: 0;
-  flex: 0 0 3.2rem;
-  font-size: 0.72rem;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  background: linear-gradient(to right, rgba(111, 140, 255, 0.45) calc(var(--w) * 100%), transparent 0);
-  border-radius: 3px;
-  padding: 0 0.2rem;
-}
-
-.studio-clip-slider {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  margin-top: 0.2rem;
-  padding-left: 2.35rem;
 }
 
 .studio-slider-label {
@@ -567,12 +457,12 @@ body[data-route='studio'] .studio-panel {
   margin: 0 auto 0.3rem;
 }
 
-// Timeline (src/ui/studioTimeline.ts): beside Home and left of the panel; above Home when narrow.
+// Timeline (src/ui/studioTimeline.ts): along the bottom, beside Home. Moves can be dropped on it.
 .studio-timeline {
   display: none;
   position: absolute;
-  left: 17rem;
-  right: calc(340px + 1.5rem);
+  left: calc(var(--studio-left) + 1.5rem);
+  right: 0.75rem;
   bottom: 0.75rem;
   z-index: 19;
   box-sizing: border-box;
@@ -585,9 +475,13 @@ body[data-route='studio'] .studio-panel {
   font-size: 0.8rem;
   user-select: none;
 
-  @media (max-width: 1250px) {
-    left: 0.75rem;
-    bottom: 5.6rem;
+  &.awaiting {
+    border-color: #4a66e0;
+    box-shadow: 0 0 0 3px rgba(74, 102, 224, 0.35);
+  }
+
+  &.over {
+    background: color-mix(in srgb, rgb(var(--panel-rgb)) 88%, #4a66e0);
   }
 }
 
@@ -595,10 +489,7 @@ body[data-route='studio'] .studio-timeline {
   display: block;
 }
 
-.studio-timeline.folded .studio-timeline-body,
-.studio-timeline.empty .studio-timeline-body,
-.studio-timeline.folded .studio-timeline-empty,
-.studio-timeline:not(.empty) .studio-timeline-empty {
+.studio-timeline.folded .studio-timeline-body {
   display: none;
 }
 
@@ -626,8 +517,15 @@ body[data-route='studio'] .studio-timeline {
   font-variant-numeric: tabular-nums;
 }
 
-.studio-timeline-empty {
-  margin: 0.4rem 0 0;
+.studio-timeline-start {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed rgba(var(--fg-rgb), 0.35);
+  border-radius: 6px;
+  font-size: 0.85rem;
 }
 
 .studio-timeline-body {
@@ -659,11 +557,30 @@ body[data-route='studio'] .studio-timeline {
   display: flex;
   align-items: center;
   overflow: hidden;
-  padding-right: 0.4rem;
+  padding: 0 0.4rem 0 0;
   font-size: 0.72rem;
   line-height: 1;
   white-space: nowrap;
   opacity: 0.75;
+  box-sizing: border-box;
+  width: 100%;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+
+  &.selected {
+    opacity: 1;
+    font-weight: 700;
+  }
+}
+
+button.studio-timeline-name {
+  cursor: pointer;
+
+  &:hover {
+    opacity: 1;
+  }
 }
 
 .studio-timeline-scroll {
@@ -692,11 +609,6 @@ body[data-route='studio'] .studio-timeline {
     background: rgba(var(--fg-rgb), 0.05);
     border-radius: 4px;
   }
-
-  // A delayed dancer is still going when the intro ends.
-  &.backup {
-    overflow: hidden;
-  }
 }
 
 .studio-timeline-tick {
@@ -710,7 +622,7 @@ body[data-route='studio'] .studio-timeline {
 }
 
 .studio-timeline-step,
-.studio-timeline-copy {
+.studio-timeline-bar-block {
   position: absolute;
   top: 0;
   bottom: 0;
@@ -730,11 +642,6 @@ body[data-route='studio'] .studio-timeline {
   }
 }
 
-.studio-timeline-copy {
-  opacity: 0.6;
-  cursor: ew-resize;
-}
-
 .studio-timeline-step {
   &.selected {
     box-shadow: inset 0 0 0 2px #4a66e0;
@@ -744,6 +651,63 @@ body[data-route='studio'] .studio-timeline {
     z-index: 2;
     opacity: 0.8;
     cursor: grabbing;
+    pointer-events: none;
+  }
+
+  // A move held over this one would be mixed into it.
+  &.mixing {
+    box-shadow: inset 0 0 0 3px #4a66e0;
+
+    &::after {
+      content: '＋ Mix';
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      background: rgba(74, 102, 224, 0.85);
+      color: #fff;
+      font-size: 0.75rem;
+      font-weight: 700;
+    }
+  }
+}
+
+.studio-timeline-bar-block {
+  cursor: pointer;
+  background: rgba(111, 140, 255, 0.35);
+  color: var(--text);
+
+  &.selected {
+    box-shadow: inset 0 0 0 2px #4a66e0;
+  }
+
+  &.dancers {
+    background: #f5c7dd;
+    color: #1c2130;
+
+    .studio-timeline-label {
+      padding-left: 0.7rem;
+    }
+  }
+
+  &.arrives {
+    border-left: 0;
+    clip-path: polygon(0 100%, 14px 0, 100% 0, 100% 100%);
+  }
+
+  &.leaves {
+    clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 100%, 0 100%);
+  }
+
+  &.arrives.leaves {
+    clip-path: polygon(0 100%, 14px 0, calc(100% - 14px) 0, 100% 100%);
+  }
+
+  // Backdrops come in any color, so the name gets a plate of its own.
+  &.backdrop .studio-timeline-label {
+    margin-left: 0.3rem;
+    border-radius: 3px;
+    background: rgba(var(--panel-rgb), 0.85);
   }
 }
 
@@ -763,6 +727,11 @@ body[data-route='studio'] .studio-timeline {
   bottom: 0;
   width: 8px;
   cursor: ew-resize;
+
+  &.enterSec {
+    left: 0;
+    right: auto;
+  }
 
   &::after {
     content: '';
@@ -820,7 +789,16 @@ body[data-route='studio'] .studio-timeline {
 }
 
 @media (max-width: 640px) {
-  .studio-panel {
+  // With no timeline nothing can be chosen, so the right panel is just photos, across the top.
+  #studio-panel {
+    top: 0.5rem;
+    bottom: auto;
+    left: 0.5rem;
+    right: 0.5rem;
+    width: auto;
+  }
+
+  body[data-route='studio'] .studio-panel--left {
     top: auto;
     left: 0.5rem;
     right: 0.5rem;
@@ -839,4 +817,123 @@ body[data-route='studio'] .studio-timeline {
   .studio-timeline {
     display: none !important; // no room beside the panel
   }
+}
+
+.studio-drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 100;
+  padding: 0.35rem 0.6rem;
+  border-radius: 6px;
+  background: #4a66e0;
+  color: #fff;
+  font-size: 0.85rem;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  pointer-events: none;
+}
+
+
+// The right panel is only as tall as what it shows.
+#studio-panel {
+  bottom: auto;
+  max-height: calc(100% - var(--studio-timeline-height, 4rem) - 2.25rem);
+}
+
+.studio-header .studio-btn[hidden] {
+  display: none;
+}
+
+// Room to breathe between the lines of the right panel, and a card for each mixed move.
+#studio-panel .studio-section-body > * + *,
+#studio-shots .studio-section-body > div > * + * {
+  margin-top: 0.5rem;
+}
+
+#studio-panel .studio-row[hidden] {
+  display: none;
+}
+
+#studio-step-editor .studio-step-move {
+  padding: 0.5rem;
+  border: 1px solid rgba(var(--fg-rgb), 0.12);
+  border-radius: 8px;
+  background: rgba(var(--fg-rgb), 0.03);
+
+  > * + * {
+    margin-top: 0.3rem;
+  }
+}
+
+// Lines stay lines in a narrow panel; the slider or menu gives way.
+#studio-step-editor .studio-step-move .studio-row,
+#studio-step-editor .studio-intros-field {
+  flex-wrap: nowrap;
+
+  .studio-dancers-label {
+    flex: 0 1 auto;
+  }
+
+  .studio-select,
+  .studio-range {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
+
+#studio-mix-in {
+  width: 100%;
+}
+
+// The library's tabs (src/ui/studioLibrary.ts).
+.studio-seg.studio-library-tabs {
+  flex: 0 0 auto;
+
+  .studio-seg-btn {
+    flex: 1 1 auto;
+    padding-inline: 0.1rem;
+    font-size: 0.78rem;
+  }
+
+  .studio-seg-btn[aria-selected='true'] {
+    background: #4a66e0;
+    color: #fff;
+  }
+}
+
+.studio-library-page {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+
+  &[hidden] {
+    display: none;
+  }
+
+  > .studio-hint {
+    margin-bottom: 0.4rem;
+  }
+}
+
+.studio-library-search {
+  flex: 0 0 auto;
+}
+
+// The right panel's own title names its main section (src/ui/studioInspector.ts).
+.studio-section--main > .studio-section-title {
+  display: none;
+}
+
+.studio-section--main > .studio-section-body {
+  padding-top: 0.55rem;
+}
+
+.studio-inspector-tip {
+  padding: 0.3rem 0.75rem 0.7rem;
+}
+
+.studio-shot-which {
+  margin: 0 0 0.3rem;
+  font-weight: 600;
 }

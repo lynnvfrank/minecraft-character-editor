@@ -105,7 +105,9 @@ Write the zip above. For an agent working on
 this computer, the editor's dev server already has:
 
 - `GET /api/daily-intros`: every editable intro, and the outfits.
-- `POST /api/daily-intros`: save one (checked before it is written).
+- `POST /api/daily-intros`: save one (checked before it is written). With an `outfit` it takes that
+  outfit's place; without one it is for any outfit and is saved by its `id`.
+- `POST /api/daily-intros/delete` with `{"id": "<id>"}`: take a saved one out.
 - `POST /api/daily-intros/record` with `{"outfit": "<name>"}`: record it.
 - `POST /api/daily-intros/export` with an intro plus `skinPath`, `armModel` and `outfitLabel`: get
   its `.intro` file back, or an animated PNG with `"as": "apng"`.
@@ -124,7 +126,7 @@ These take a file as the request body, an `.intro` (`application/x-intro`) or an
 The Studio's Intros section (dev server only) has both:
 
 - **Export file** records what is on stage, saved or not, and downloads it with every skin inside.
-- **Open file** brings back the steps, camera, dancers and skins. A skin this computer already has is
+- **Open file** brings back the steps, camera, dancers, skins, music and backdrop. A skin this computer already has is
   recognised by its bytes; others are kept in `.local/intro-skins`, which git ignores. Nothing joins
   the saved intros until Save is pressed.
 - Only files whose source is `blockygotchi-intro/1` can be edited. Other clips open as a finished
@@ -154,5 +156,8 @@ with a delay.
 - Drag the ruler to look at a moment. Space plays on from there; the arrow keys move one frame.
 - Drag a step to move it, or its right edge to change its length. S cuts it at the playhead.
 - Drag a camera shot to change its time. Shots and edges snap to each other; hold Alt to stop that.
-- Drag a backup dancer to change how far the group is behind.
+- Drop a move on the middle of another to mix them; near an end it goes beside it.
+- Drag either end of the backup dancers to set when they fade in and out (`enterSec` and `leaveSec`
+  in the intro's `dancers`, in seconds; left out, they are there from the start or to the end).
+- Click anything, or the name of a track, to change it in the right panel.
 - Ctrl+Z undoes any change to steps, shots or dancers, also ones made in the panel.

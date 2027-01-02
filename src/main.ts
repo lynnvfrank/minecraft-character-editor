@@ -127,6 +127,7 @@ import { createGroupDanceStore } from './state/groupDanceStore';
 import { createStudioStagePanel } from './ui/studioStagePanel';
 import { createStudioStageController } from './controllers/studioStageController';
 import { createStudioBackdropStore } from './state/studioBackdrop';
+import { createIntroScenery } from './state/introScenery';
 import { createCameraBookmarksStore, cameraBookmarksSaveSection } from './state/cameraBookmarks';
 import { createCameraGlide } from './controllers/cameraGlide';
 import { createPhotoModeController } from './controllers/photoModeController';
@@ -141,7 +142,13 @@ import { downloadFile } from './lib/downloadFile';
 import { createStudioTimelineController } from './controllers/studioTimelineController';
 import { createStudioTimeline } from './ui/studioTimeline';
 import { createStudioIntrosPanel } from './ui/studioIntrosPanel';
-import { exportIntroFile, animateClip, packClip, installClip, fetchIntros, openIntroFile, recordIntro, saveIntro } from './services/dailyIntros';
+import { WHOLE_DANCE } from './domain/groupDance';
+import { createStudioShotsPanel } from './ui/studioShotsPanel';
+import { createStudioInspector } from './ui/studioInspector';
+import { createStudioExtras } from './ui/studioExtras';
+import { describeBeatSettings } from './lib/beatSettings';
+import { backdropSwatchCss, CUSTOM_BACKDROP_ID, resolveBackdrop } from './lib/studioBackdrop';
+import { exportIntroFile, animateClip, packClip, installClip, deleteIntro, fetchIntros, openIntroFile, recordIntro, saveIntro } from './services/dailyIntros';
 import { createStudioController, type StudioController } from './controllers/studioController';
 import { createSavedSequencesStore } from './state/savedSequences';
 import { initSaveAndShare, saveRegistry } from './controllers/saveAndShare';
@@ -827,12 +834,9 @@ async function main(): Promise<void> {
   /** Backup dancers of the intro being recorded by scripts/export-daily-intros.mjs. */
   let exportCast: readonly string[] | null = null;
   const studioPanel = createStudioPanel({
-    studio: {
-      ...studio,
-      playRoutine: (steps, startAt, from) => studio.playRoutine(steps, startAt, { from, camera: intros?.playbackCamera() }),
-    },
+    studio,
     savedSequences,
-    routineBeat: { ...studioBeatStore, setSnap: (snap) => studioBeatStore.set({ snap }), nextBarStartMs: studioBeat.nextBarStartMs },
+    beat: studioBeatStore,
   });
   // The route may have been applied (e.g. a direct #/studio load) before the controller existed.
   if (getRoute() === 'studio') studio.enter();
@@ -848,6 +852,7 @@ async function main(): Promise<void> {
   saveRegistry.register(createBeatSaveSection(studioBeatStore));
   // Studio "Backdrop" and "Camera moves" sections; both apply on the studio route only.
   const studioBackdrop = createStudioBackdropStore(getLocalStorage());
+  const introScenery = createIntroScenery(studioBeatStore, studioBackdrop);
   const studioStage = createStudioStageController({
     scene: sceneContext.scene,
     camera: sceneContext.camera,
@@ -920,7 +925,7 @@ async function main(): Promise<void> {
 
   // Studio "Dancers" section: backup dancers that copy the lead. They live only on the studio stage.
   const groupDance = createGroupDanceStore(getLocalStorage());
-  createStudioDancersPanel({ mount: document.getElementById('studio-panel'), store: groupDance });
+  const dancersPanel = createStudioDancersPanel({ mount: document.getElementById('studio-panel'), store: groupDance });
   // Backup file (About panel) and shared-combo links (?combo=). New stores join the backup with
   // saveRegistry.register(...) (exported by controllers/saveAndShare).
   // Registered before the core sections so a restore brings outfits back before the roster that names them.
@@ -964,6 +969,7 @@ async function main(): Promise<void> {
     getLead: () => getCharacter(getPrimaryCharacterId()),
     getLeadWeights: () => studio.getSnapshot().applied,
     getRoutineNear: studio.momentNear,
+    getRoutineTime: () => studio.getSnapshot().routineTime,
     getFacing: () => animationManager.getFacing(),
     getSettings: groupDance.get,
     loadCharacter: characterController.loadCharacter,
@@ -982,7 +988,8 @@ async function main(): Promise<void> {
   };
   if (import.meta.env.DEV) {
     intros = createIntroStudioController({
-      api: { fetchIntros, saveIntro, recordIntro, openIntroFile, exportIntroFile, animateClip, packClip, installClip },
+      scenery: introScenery,
+      api: { fetchIntros, saveIntro, deleteIntro, recordIntro, openIntroFile, exportIntroFile, animateClip, packClip, installClip },
       studio,
       routine: studioPanel.routine,
       dancers: { getSettings: groupDance.get, setSettings: groupDance.set, subscribe: groupDance.subscribe, skins: () => studioDancers.skins() },
@@ -995,22 +1002,67 @@ async function main(): Promise<void> {
       getLibrarySkins: () => skinsList,
       stopTurntable: () => studioStage.setTurntable(false),
     });
-    createStudioIntrosPanel({ mount: document.getElementById('studio-panel'), intros });
+    createStudioIntrosPanel({ mount: document.getElementById('studio-panel'), castMount: dancersPanel.body, intros });
     void intros.load();
   }
+  const studioTimeline = createStudioTimelineController({
+    studio,
+    routine: studioPanel.routine,
+    dancers: groupDance,
+    intros,
+    scenery: introScenery,
+    music: {
+      isOn: () => studioBeatStore.get().onTimeline,
+      setOn: (onTimeline) => studioBeatStore.set({ onTimeline }),
+      start: () => void (studioBeat.isPlaying() || studioBeat.play()),
+      stop: studioBeat.stop,
+      subscribe: studioBeatStore.subscribe,
+    },
+    snapBpm: () => (studioBeatStore.get().snap ? studioBeatStore.get().bpm : null),
+  });
+  const introEditor = intros;
+  if (introEditor) {
+    createStudioShotsPanel({
+      mount: document.getElementById('studio-panel'),
+      timeline: studioTimeline,
+      useCamera: { get: () => introEditor.getSnapshot().useCamera, set: introEditor.setUseCamera },
+    });
+  }
+  const studioExtras = createStudioExtras({
+    addTab: studioPanel.addLibraryTab,
+    timeline: studioTimeline,
+    previewShot: introEditor?.previewShot ?? null,
+    music: {
+      isPlaying: studioBeat.isPlaying,
+      play: studioBeat.play,
+      stop: studioBeat.stop,
+      subscribe: (listener) => (studioBeatStore.subscribe(listener), studioBeat.subscribe(listener)),
+      groove: () => studioBeatStore.get().groove,
+      setGroove: (groove) => studioBeatStore.set({ groove }),
+    },
+    tryDancers: (count) => groupDance.set({ count: groupDance.get().count === count ? 0 : count }),
+  });
   createStudioTimeline({
     mount: document.getElementById('studio-panel'),
-    timeline: createStudioTimelineController({
-      studio,
-      routine: studioPanel.routine,
-      dancers: groupDance,
-      intros,
-      snapBpm: () => (studioBeatStore.get().snap ? studioBeatStore.get().bpm : null),
-    }),
+    timeline: studioTimeline,
     isOnStage: () => getRoute() === 'studio',
     labelFor: studioPanel.routine.labelFor,
     skinLabel: (path) => intros?.skinLabel(path) ?? null,
+    describe: () => {
+      const backdrop = studioBackdrop.get();
+      const def = resolveBackdrop(backdrop);
+      const name = backdrop.id === CUSTOM_BACKDROP_ID ? 'Your color' : def.label;
+      return {
+        music: describeBeatSettings(studioBeatStore.get()),
+        backdrop: backdrop.floor ? name : `${name}, no floor`,
+        backdropCss: backdropSwatchCss(def),
+      };
+    },
+    subscribeDescribe: (listener) => void (studioBackdrop.subscribe(listener), studioBeatStore.subscribe(listener)),
+    dropMove: (clip, place) => ('into' in place ? studioPanel.routine.mixIn(clip, place.into) : studioPanel.routine.addMove(clip, place.before)),
+    dropItem: studioExtras.drop,
   });
+  createStudioInspector({ panel: document.getElementById('studio-panel'), timeline: studioTimeline });
 
   const creatorPoseController = createCreatorPoseController({
     getCharacter,
@@ -1336,10 +1388,10 @@ async function main(): Promise<void> {
       dancers: {
         cast: (dancers) => {
           exportCast = dancers?.skins ?? [];
-          groupDance.set(dancers ?? { count: 0 });
+          groupDance.set({ ...WHOLE_DANCE, ...(dancers ?? { count: 0 }) });
         },
         onStage: () => studioDancers.characters(),
-        update: (delta, weights, routineNear) => studioDancers.update(delta, 'studio', weights, routineNear),
+        update: (delta, weights, routineNear, time) => studioDancers.update(delta, 'studio', weights, routineNear, time),
       },
     });
     // Dev-only handle for poking at the home world from the console.

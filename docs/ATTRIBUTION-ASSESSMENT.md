@@ -82,6 +82,10 @@ vite (MIT), sass (MIT), typescript (Apache-2.0), tsx (MIT), electron-builder (MI
 - **Left out on purpose:** the paid Source tier, clips that need a ledge or a rail, and the single sword and shield hits.
   Sword, lantern and shield clips are in because characters can now hold those.
 
+### Our own moves
+
+Deep Bow, Front Kick, Spin Kick and Karate Chop are made by us in `scripts/lib/own-moves.mjs`; nothing to credit.
+
 ## 3. Character model — Running Boy rig
 
 - **What:** `public/models/RunningboyRig.fbx`, `RunningboyRig-Zeroed.fbx`, `RunningboyRigSlim.fbx` (the slim one is a local modification).

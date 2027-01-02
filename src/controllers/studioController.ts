@@ -1,11 +1,10 @@
 /**
  * Dance studio (`#/studio`): drives the primary character's AnimationMixer directly from a
- * StudioMix (per-clip weights + A↔B crossfade). The math lives in `animation/studioMix.ts`;
+ * StudioMix (clips and their weights). The math lives in `animation/studioMix.ts`;
  * this module only applies it to actions and owns enter/exit. It also previews a routine
  * (`animation/studioRoutine.ts`) by applying the routine's weights instead of the mix's.
  *
- * The studio is its own stage: it is updated from the main loop's `onWorldUpdate` hook
- * (auto-sweep), the home world (block village, crowd) is hidden on this route, and the idle AI
+ * The studio is its own stage: it is updated from the main loop's `onWorldUpdate` hook, the home world (block village, crowd) is hidden on this route, and the idle AI
  * doesn't run, so nothing walks the character away.
  */
 import * as THREE from 'three';
@@ -13,17 +12,9 @@ import { createSubscribable, type Unsubscribe } from '../lib/subscribable';
 import { logger } from '../lib';
 import {
   clamp,
-  clamp01,
   createEmptyMix,
-  defaultLayer,
   dominantClip,
-  MAX_TIME_SCALE,
-  MIN_TIME_SCALE,
-  mixToBlendStep,
   resolveMixWeights,
-  stepSweep,
-  type StudioCrossfade,
-  type StudioLayer,
   type StudioMix,
 } from '../animation/studioMix';
 import { routineWeightsAt, stepAtTime, totalDuration, type RoutineStep } from '../animation/studioRoutine';
@@ -32,7 +23,6 @@ import { applyClipWeights, seekStepClips } from '../animation/clipWeights';
 import { INTRO_FOV, shotAt, shotFromView, shotPose, type Shot } from '../animation/introCamera';
 import { stageToWorld, type StageOffset } from '../domain/groupDance';
 import type { IntroCameraKey } from '../domain/dailyIntro';
-import type { BlendStep } from '../domain/sequences';
 import type { CharacterState } from './characterTypes';
 
 export type StudioControllerDeps = {
@@ -49,8 +39,6 @@ export type StudioSnapshot = {
   mix: StudioMix;
   /** Effective weights being applied right now (after normalization). */
   applied: Map<string, { weight: number; timeScale: number }>;
-  sweeping: boolean;
-  sweepPeriodSec: number;
   /** Step of the routine that is playing, or null when none is. */
   routineIndex: number | null;
   /** Seconds into the routine on screen, playing or held; null when the live mix is in control. */
@@ -76,9 +64,6 @@ export function createStudioController(deps: StudioControllerDeps) {
   let mix: StudioMix = createEmptyMix();
   let applied = new Map<string, { weight: number; timeScale: number }>();
   let active = false;
-  let sweeping = false;
-  let sweepDir: 1 | -1 = 1;
-  let sweepPeriodSec = 4;
   const slice = createSubscribable();
   /** Action set the mix was last applied to; changes when the character loads or its rig swaps. */
   let appliedTo: Record<string, THREE.AnimationAction> | null = null;
@@ -196,6 +181,8 @@ export function createStudioController(deps: StudioControllerDeps) {
 
   function apply(): void {
     applied = routine && routine.time >= 0 ? routineWeightsAt(routine.steps, routine.time, restWeights()) : resolveMixWeights(mix);
+    // Nothing to play: idle, or the character would freeze in its bind pose.
+    if (applied.size === 0) applied = restWeights();
     const char = deps.getCharacter();
     if (char && active) {
       const swapped = appliedTo !== char.actions;
@@ -233,21 +220,11 @@ export function createStudioController(deps: StudioControllerDeps) {
     ctx.controls.update();
   }
 
-  /** Seed the mix from whatever the character is doing, so entering doesn't snap to a T-pose. */
-  function seedFromCharacter(): void {
-    if (Object.keys(mix.layers).length > 0 || mix.crossfade.a || mix.crossfade.b) return;
-    const char = deps.getCharacter();
-    if (!char) return;
-    const idleKey = Object.entries(char.actions).find(([, a]) => a === char.idleAction)?.[0];
-    if (idleKey) mix = { ...mix, crossfade: { ...mix.crossfade, a: idleKey } };
-  }
-
   return {
     enter(): void {
       if (active) return;
       active = true;
       deps.stopSequences();
-      seedFromCharacter();
       apply();
       frameCamera();
       logger.info('animation', 'Studio enter', { clips: applied.size });
@@ -257,7 +234,6 @@ export function createStudioController(deps: StudioControllerDeps) {
       if (!active) return;
       active = false;
       appliedTo = null;
-      sweeping = false;
       endRoutine();
       const ctx = viewToLeaveWith && deps.getSceneContext();
       if (ctx && viewToLeaveWith) {
@@ -285,7 +261,6 @@ export function createStudioController(deps: StudioControllerDeps) {
       if (char && char.actions !== appliedTo) {
         // Opened #/studio before the character finished loading, or the rig was swapped.
         const first = appliedTo === null;
-        seedFromCharacter();
         apply();
         if (first) frameCamera();
       }
@@ -302,18 +277,10 @@ export function createStudioController(deps: StudioControllerDeps) {
         playCamera();
         return;
       }
-      if (!sweeping) return;
-      if (!mix.crossfade.a || !mix.crossfade.b) return;
-      const next = stepSweep(mix.crossfade.t, sweepDir, Math.min(delta, 0.1), sweepPeriodSec);
-      sweepDir = next.dir;
-      mix = { ...mix, crossfade: { ...mix.crossfade, t: next.t } };
-      apply();
     },
     getSnapshot: (): StudioSnapshot => ({
       mix,
       applied,
-      sweeping,
-      sweepPeriodSec,
       routineIndex: routine && !routine.held ? stepAtTime(routine.steps, routine.time)?.index ?? null : null,
       routineTime: routine && routine.time >= 0 ? routine.time : null,
       routineHeld: !!routine?.held,
@@ -321,47 +288,15 @@ export function createStudioController(deps: StudioControllerDeps) {
     }),
     subscribe: (listener: () => void): Unsubscribe => slice.subscribe(listener),
 
-    setLayer(key: string, patch: Partial<StudioLayer>): void {
-      const prev = mix.layers[key] ?? defaultLayer();
-      const next: StudioLayer = {
-        playing: patch.playing ?? prev.playing,
-        weight: clamp01(patch.weight ?? prev.weight),
-        timeScale: clamp(patch.timeScale ?? prev.timeScale, MIN_TIME_SCALE, MAX_TIME_SCALE),
-      };
-      mix = { ...mix, layers: { ...mix.layers, [key]: next } };
-      endRoutine();
-      apply();
-    },
-    setCrossfade(patch: Partial<StudioCrossfade>): void {
-      const cf = { ...mix.crossfade, ...patch };
-      cf.t = clamp01(cf.t);
-      mix = { ...mix, crossfade: cf };
-      // Dragging the slider takes over from the auto-sweep.
-      if (patch.t != null) sweeping = false;
-      endRoutine();
-      apply();
-    },
-    setNormalize(on: boolean): void {
-      mix = { ...mix, normalize: on };
-      endRoutine();
-      apply();
-    },
-    setSweeping(on: boolean, periodSec?: number): void {
-      sweeping = on;
-      if (periodSec != null) sweepPeriodSec = Math.max(0.5, periodSec);
-      slice.notify();
-    },
-    /** Stop every layer and clear the crossfade slots. */
+    /** Play nothing: the character idles. */
     reset(): void {
-      mix = { ...createEmptyMix(), normalize: mix.normalize };
-      sweeping = false;
+      mix = createEmptyMix();
       endRoutine();
       apply();
     },
     /** Replace the whole mix (e.g. load a routine step back into the sliders). */
     setMix(next: StudioMix): void {
       mix = next;
-      sweeping = false;
       endRoutine();
       apply();
     },
@@ -422,10 +357,6 @@ export function createStudioController(deps: StudioControllerDeps) {
       const center = stageCenter(offset);
       if (!ctx || !center) return null;
       return shotFromView(ctx.camera.position, ctx.controls.target, center, deps.getFacing(), ctx.camera.fov);
-    },
-    /** The current mix as one blend step (null when nothing plays). */
-    toBlendStep(durationSec: number): BlendStep | null {
-      return mixToBlendStep(mix, durationSec);
     },
   };
 }

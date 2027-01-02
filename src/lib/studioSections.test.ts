@@ -2,21 +2,24 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_STUDIO_SECTIONS_OPEN,
+  FOCUS_SECTIONS,
   STUDIO_SECTION_ORDER,
   isStudioSectionId,
   normalizeStudioSections,
   parseStudioSections,
   setStudioSection,
   studioSectionIndex,
+  studioSectionSide,
   toggleStudioSection,
 } from './studioSections';
 
 describe('studioSections', () => {
-  test('intros, their steps and the mixer come first and start open; the stage dressing starts collapsed', () => {
-    assert.deepEqual(STUDIO_SECTION_ORDER.slice(0, 3), ['intros', 'routine', 'clips']);
+  test('building comes first; every choice on the timeline has an open section, extras start collapsed', () => {
+    assert.deepEqual(STUDIO_SECTION_ORDER.slice(0, 3), ['intros', 'clips', 'saved']);
     assert.equal(STUDIO_SECTION_ORDER.at(-1), 'capture');
-    for (const id of ['intros', 'clips', 'crossfade', 'routine'] as const) assert.equal(DEFAULT_STUDIO_SECTIONS_OPEN[id], true);
-    for (const id of ['capture', 'dancers', 'backdrop', 'cameraMoves'] as const) {
+    for (const id of ['intros', 'clips', 'routine'] as const) assert.equal(DEFAULT_STUDIO_SECTIONS_OPEN[id], true);
+    for (const [main] of Object.values(FOCUS_SECTIONS)) assert.equal(DEFAULT_STUDIO_SECTIONS_OPEN[main], true);
+    for (const id of ['saved', 'cameraMoves'] as const) {
       assert.equal(DEFAULT_STUDIO_SECTIONS_OPEN[id], false);
     }
     assert.deepEqual(Object.keys(DEFAULT_STUDIO_SECTIONS_OPEN).sort(), [...STUDIO_SECTION_ORDER].sort());
@@ -26,7 +29,7 @@ describe('studioSections', () => {
     assert.ok(isStudioSectionId('backdrop'));
     assert.ok(!isStudioSectionId('nope'));
     assert.ok(!isStudioSectionId(3));
-    assert.ok(studioSectionIndex('routine') < studioSectionIndex('clips'));
+    assert.deepEqual(STUDIO_SECTION_ORDER.filter((id) => studioSectionSide(id) === 'left'), ['intros', 'clips', 'saved']);
     assert.ok(studioSectionIndex('routine') < studioSectionIndex('capture'));
   });
 
@@ -51,10 +54,10 @@ describe('studioSections', () => {
 
   test('set and toggle return new records and leave the input alone', () => {
     const a = DEFAULT_STUDIO_SECTIONS_OPEN;
-    const b = toggleStudioSection(a, 'dancers');
-    assert.equal(b.dancers, true);
-    assert.equal(a.dancers, false);
-    assert.equal(toggleStudioSection(b, 'dancers').dancers, false);
+    const b = toggleStudioSection(a, 'saved');
+    assert.equal(b.saved, true);
+    assert.equal(a.saved, false);
+    assert.equal(toggleStudioSection(b, 'saved').saved, false);
     assert.equal(setStudioSection(a, 'clips', true), a); // unchanged: same object
     assert.equal(setStudioSection(a, 'clips', false).clips, false);
     assert.equal(toggleStudioSection(a, 'nope' as never), a);

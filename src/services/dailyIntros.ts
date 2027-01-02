@@ -20,6 +20,10 @@ export async function saveIntro(intro: DailyIntro): Promise<DailyIntro> {
   return (await readReply<{ intro: DailyIntro }>(await post(URL, intro))).intro;
 }
 
+export async function deleteIntro(id: string): Promise<void> {
+  await readReply(await post(`${URL}/delete`, { id }));
+}
+
 /** Record an outfit's saved intro into the game's clips folder; resolves when the clip is written. */
 export async function recordIntro(outfit: string): Promise<void> {
   await readReply(await post(`${URL}/record`, { outfit }));
