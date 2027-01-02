@@ -7,6 +7,10 @@
 import { formationOffsets, type GroupDanceSettings, type StageOffset } from './groupDance';
 import type { SavedSequenceStep } from './sequences';
 
+/** How the camera moves to a shot from the one before it. */
+export const CAMERA_EASES = ['smooth', 'snappy', 'slow-start', 'slow-finish', 'bouncy', 'cut'] as const;
+export type CameraEase = (typeof CAMERA_EASES)[number];
+
 export type IntroCameraKey = {
   /** Seconds from the start of the intro. */
   t: number;
@@ -18,7 +22,14 @@ export type IntroCameraKey = {
   lookY?: number;
   /** Camera height above the point it looks at; negative looks up at the character. */
   height?: number;
+  /** How it gets here; smooth when left out. */
+  ease?: CameraEase;
+  /** Slow down here and go on to the next shot without stopping. */
+  through?: boolean;
 };
+
+/** A part of the intro where the dance runs slower, in seconds of the timeline; `speed` 1 is normal. */
+export type SlowMoment = { at: number; length: number; speed: number };
 
 /** Backup dancers of an intro; `skins` are skin paths, one per dancer. */
 export type IntroDancers = GroupDanceSettings & { skins: string[] };
@@ -37,6 +48,8 @@ export type DailyIntro = IntroScenery & {
   outfit?: string;
   steps: SavedSequenceStep[];
   camera?: IntroCameraKey[];
+  /** In order, and none of them overlap. */
+  slow?: SlowMoment[];
   dancers?: IntroDancers;
 };
 
@@ -62,7 +75,7 @@ export type IntroClip = { label: string; width: number; height: number; fps: num
 export type OpenedFile = OpenedIntro | { clip: IntroClip };
 
 /** What goes into an .intro file; `outfitLabel` is the name shown under the dance. */
-export type IntroExport = Pick<DailyIntro, 'label' | 'steps' | 'camera' | 'dancers' | 'music' | 'backdrop'> & {
+export type IntroExport = Pick<DailyIntro, 'label' | 'steps' | 'camera' | 'slow' | 'dancers' | 'music' | 'backdrop'> & {
   skinPath: string;
   armModel: IntroOutfit['armModel'];
   outfitLabel: string;

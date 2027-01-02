@@ -675,6 +675,21 @@ button.studio-timeline-name {
     }
   }
 
+  &.slow {
+    min-width: 1rem;
+    background: #bfe3ee;
+    color: #1c2130;
+    cursor: grab;
+
+    .studio-timeline-label {
+      padding-left: 0.7rem;
+    }
+
+    &.late {
+      opacity: 0.4;
+    }
+  }
+
   &.arrives {
     border-left: 0;
     clip-path: polygon(0 100%, 14px 0, 100% 0, 100% 100%);
@@ -713,7 +728,8 @@ button.studio-timeline-name {
   width: 8px;
   cursor: ew-resize;
 
-  &.enterSec {
+  &.enterSec,
+  &.start {
     left: 0;
     right: auto;
   }
@@ -742,6 +758,17 @@ button.studio-timeline-name {
   border: 1px solid rgba(0, 0, 0, 0.45);
   border-radius: 2px;
   cursor: ew-resize;
+
+  // The camera goes on without stopping, or jumps here.
+  &.through {
+    border-radius: 50%;
+  }
+
+  &.cut {
+    width: 0.45rem;
+    margin-left: -0.225rem;
+    transform: none;
+  }
 
   &.selected {
     box-shadow: 0 0 0 2px #4a66e0;
@@ -835,7 +862,12 @@ button.studio-timeline-name {
   margin-top: 0.5rem;
 }
 
-#studio-panel .studio-row[hidden] {
+#studio-shots .studio-row {
+  flex-wrap: wrap;
+}
+
+#studio-panel .studio-row[hidden],
+#studio-panel .studio-check[hidden] {
   display: none;
 }
 

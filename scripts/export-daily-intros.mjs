@@ -87,10 +87,10 @@ function previousLabel(file, previous) {
  * file so the intro also opens on another computer.
  */
 async function recordIntro(page, { label, skin, armModel, dancerSkins, source, lighting }) {
-  const { steps, camera, dancers } = source;
+  const { steps, camera, slow, dancers } = source;
   const { frames, ...size } = await page.evaluate(
     (options) => window.__introExport.render(options),
-    { skinUrl: `data:image/png;base64,${skin.toString('base64')}`, armModel, steps, camera, ...(dancers ? { dancers } : {}), ...(lighting ? { lighting } : {}) }
+    { skinUrl: `data:image/png;base64,${skin.toString('base64')}`, armModel, steps, camera, ...(slow ? { slow } : {}), ...(dancers ? { dancers } : {}), ...(lighting ? { lighting } : {}) }
   );
   return {
     info: { label, ...size, generator: 'Blockygotchi' },
@@ -146,9 +146,9 @@ async function main() {
         ? routines.find((r) => r.id === args.routine)
         : routines.find((r) => r.outfit === skin.name) ?? shared[index % shared.length];
       if (!routine) throw new Error(args.routine ? `No routine "${args.routine}"` : 'No routine without an outfit to fall back on');
-      const { steps, camera = [], dancers, music, backdrop } = routine;
+      const { steps, camera = [], slow, dancers, music, backdrop } = routine;
       const group = dancers?.count ? { dancers } : {};
-      const source = { type: 'blockygotchi-intro/1', routine: routine.id, armModel: skin.armModel, steps, camera, ...group, ...(music ? { music } : {}), ...(backdrop ? { backdrop } : {}) };
+      const source = { type: 'blockygotchi-intro/1', routine: routine.id, armModel: skin.armModel, steps, camera, ...(slow ? { slow } : {}), ...group, ...(music ? { music } : {}), ...(backdrop ? { backdrop } : {}) };
       const skinBytes = fs.readFileSync(path.join(args.wardrobe, skin.file));
       const file = path.join(args.out, `${skin.name}.intro`);
       const previous = fs.existsSync(file) ? readIntroFile(file) : null;

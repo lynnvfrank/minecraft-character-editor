@@ -2,6 +2,7 @@
 import type { BlendLayerSpec } from '../domain/sequences';
 import { MIN_STEP_SEC, stepStart, stepAtTime, totalDuration, type RoutineStep } from './studioRoutine';
 import { routineMomentAt } from './routineMoment';
+import type { SlowMoment } from './slowMotion';
 
 const GRID_SEC = 0.05;
 const TICK_STEPS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 30];
@@ -85,12 +86,12 @@ export function splittableStep(steps: readonly RoutineStep[], t: number): number
 }
 
 /** Cut the step at `t` in two. The second half picks its clips up where the first leaves them. */
-export function splitStep(steps: readonly RoutineStep[], t: number, clipLength: (name: string) => number): readonly RoutineStep[] {
+export function splitStep(steps: readonly RoutineStep[], t: number, clipLength: (name: string) => number, slow: readonly SlowMoment[] = []): readonly RoutineStep[] {
   const index = splittableStep(steps, t);
   if (index === null) return steps;
   const step = steps[index]!;
   const first = round3(t - stepStart(steps, index));
-  const { times } = routineMomentAt(steps, t, clipLength);
+  const { times } = routineMomentAt(steps, t, clipLength, undefined, slow);
   const second: RoutineStep =
     step.type === 'pause'
       ? { type: 'pause', duration: round3(step.duration - first) }

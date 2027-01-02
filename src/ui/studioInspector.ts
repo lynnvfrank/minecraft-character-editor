@@ -8,6 +8,7 @@ import { getStudioSectionsStore } from './collapsibleSection';
 const TITLES: Readonly<Record<StudioFocus | 'none', string>> = {
   move: 'Move',
   camera: 'Camera',
+  slow: 'Slow motion',
   dancers: 'Backup dancers',
   music: 'Music',
   backdrop: 'Backdrop',

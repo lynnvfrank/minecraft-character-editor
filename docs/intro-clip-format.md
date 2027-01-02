@@ -156,6 +156,11 @@ with a delay.
 - Drag the ruler to look at a moment. Space plays on from there; the arrow keys move one frame.
 - Drag a step to move it, or its right edge to change its length. S cuts it at the playhead.
 - Drag a camera shot to change its time. Shots and edges snap to each other; hold Alt to stop that.
+- Each shot has a feel (`ease`): how the camera gets there from the shot before. With `through` it
+  slows down there and goes on without stopping; it shows as a circle, and a straight cut as a bar.
+- **Slow down** slows the dance around the playhead (`slow` in the intro: `at` and `length` in
+  seconds, and `speed`, where 1 is normal). The timeline keeps real time, so the camera and music go
+  on; moves get longer with it, so they still finish (`src/animation/slowMotion.ts`).
 - Drop a move on the middle of another to mix them; near an end it goes beside it.
 - Drag either end of the backup dancers to set when they fade in and out (`enterSec` and `leaveSec`
   in the intro's `dancers`, in seconds; left out, they are there from the start or to the end).

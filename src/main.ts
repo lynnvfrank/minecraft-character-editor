@@ -142,6 +142,7 @@ import { createStudioTimeline } from './ui/studioTimeline';
 import { createStudioIntrosPanel } from './ui/studioIntrosPanel';
 import { WHOLE_DANCE } from './domain/groupDance';
 import { createStudioShotsPanel } from './ui/studioShotsPanel';
+import { createStudioSlowPanel } from './ui/studioSlowPanel';
 import { createStudioInspector } from './ui/studioInspector';
 import { createStudioExtras } from './ui/studioExtras';
 import { describeBeatSettings } from './lib/beatSettings';
@@ -1013,6 +1014,7 @@ async function main(): Promise<void> {
       useCamera: { get: () => introEditor.getSnapshot().useCamera, set: introEditor.setUseCamera },
     });
   }
+  if (introEditor) createStudioSlowPanel({ mount: document.getElementById('studio-panel'), timeline: studioTimeline });
   const studioExtras = createStudioExtras({
     addTab: studioPanel.addLibraryTab,
     timeline: studioTimeline,

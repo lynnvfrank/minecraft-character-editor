@@ -11,9 +11,10 @@ import * as THREE from 'three';
 import { applyClipWeights, seekStepClips } from '../animation/clipWeights';
 import { INTRO_FOV, shotAt, shotPose } from '../animation/introCamera';
 import { routineWeightsAt, stepAtTime, toRoutineSteps, totalDuration } from '../animation/studioRoutine';
+import { atDanceSpeed, danceTimeAt } from '../animation/slowMotion';
 import { routineMomentAt, type RoutineMoment } from '../animation/routineMoment';
 import type { ResolvedLayer } from '../animation/studioMix';
-import { introFrameSize, introStageCenter, type IntroCameraKey, type IntroDancers } from '../domain/dailyIntro';
+import { introFrameSize, introStageCenter, type IntroCameraKey, type IntroDancers, type SlowMoment } from '../domain/dailyIntro';
 import { stageToWorld } from '../domain/groupDance';
 import type { CharacterState } from '../controllers/characterTypes';
 import { dressCharacter, sleep, waitFor, type DressDeps } from '../controllers/dressCharacter';
@@ -40,6 +41,7 @@ export type IntroExportOptions = {
   armModel: ArmModel;
   steps: SavedSequenceStep[];
   camera?: IntroCameraKey[];
+  slow?: SlowMoment[];
   dancers?: IntroDancers;
   fps?: number;
   frameWidth?: number;
@@ -115,6 +117,7 @@ export function installIntroExport(deps: IntroExportDeps): void {
       const shift = stageToWorld(introStageCenter(group), facing);
       const center = char.container.position.clone().add(new THREE.Vector3(shift.x, 0, shift.z));
       const cameraKeys = options.camera ?? [];
+      const slow = options.slow ?? [];
       // The frame is the centre column of the render, full height.
       const cropWidth = Math.round((source.height * frameWidth) / frameHeight);
       if (cropWidth > source.width) throw new Error('The window is too narrow for this frame');
@@ -139,7 +142,8 @@ export function installIntroExport(deps: IntroExportDeps): void {
       const clipLength = (name: string) => char.actions[name]?.getClip().duration ?? 0;
       let stepIndex = -1;
       for (let i = 0; i < frameCount; i++) {
-        const weights = routineWeightsAt(steps, i * dt);
+        const speed = slow.length ? (danceTimeAt(slow, i * dt) - danceTimeAt(slow, (i - 1) * dt)) / dt : 1;
+        const weights = atDanceSpeed(routineWeightsAt(steps, i * dt), speed);
         applyClipWeights(char.actions, weights);
         const index = stepAtTime(steps, i * dt)?.index ?? stepIndex;
         if (index !== stepIndex) {
@@ -147,7 +151,7 @@ export function installIntroExport(deps: IntroExportDeps): void {
           seekStepClips(char.actions, steps[index]);
         }
         char.mixer.update(i === 0 ? 0 : dt);
-        if (group) deps.dancers.update(i === 0 ? 0 : dt, weights, (offset) => routineMomentAt(steps, i * dt + offset, clipLength), i * dt);
+        if (group) deps.dancers.update(i === 0 ? 0 : dt, weights, (offset) => routineMomentAt(steps, i * dt + offset, clipLength, undefined, slow), i * dt);
         const pose = shotPose(shotAt(cameraKeys, i * dt), center, facing);
         camera.position.copy(pose.position);
         camera.lookAt(pose.target.x, pose.target.y, pose.target.z);

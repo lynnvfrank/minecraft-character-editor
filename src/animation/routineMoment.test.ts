@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { applyClipWeights, seekStepClips } from './clipWeights';
 import { routineMomentAt } from './routineMoment';
+import { atDanceSpeed, danceSpeedAt, type SlowMoment } from './slowMotion';
 import { routineWeightsAt, stepAtTime, totalDuration, type RoutineStep } from './studioRoutine';
 
 const LENGTHS: Record<string, number> = { wave: 1.3, clap: 0.8, spin: 2.1 };
@@ -17,7 +18,9 @@ const steps: RoutineStep[] = [
 ];
 const apart = (a: number, b: number, length: number) => Math.min(Math.abs(a - b), length - Math.abs(a - b));
 
-test('any moment matches playing up to it', () => {
+const slowParts: SlowMoment[] = [{ at: 0.8, length: 0.9, speed: 0.3 }, { at: 3.3, length: 1, speed: 0.15 }];
+
+for (const slow of [[], slowParts]) test(`any moment matches playing up to it${slow.length ? ', slow motion too' : ''}`, () => {
   const root = new THREE.Object3D();
   const mixer = new THREE.AnimationMixer(root);
   const actions = Object.fromEntries(
@@ -32,11 +35,11 @@ test('any moment matches playing up to it', () => {
   for (let i = 0; i * dt < totalDuration(steps); i++) {
     const t = i * dt;
     const weights = routineWeightsAt(steps, t);
-    applyClipWeights(actions, weights);
+    applyClipWeights(actions, atDanceSpeed(weights, danceSpeedAt(slow, t)));
     const now = stepAtTime(steps, t)!.index;
     if (now !== index) seekStepClips(actions, steps[(index = now)]);
     if (i % 12 === 0) {
-      const moment = routineMomentAt(steps, t, clipLength);
+      const moment = routineMomentAt(steps, t, clipLength, undefined, slow);
       assert.deepEqual([...moment.weights.keys()].sort(), [...weights.keys()].sort(), `clips at ${t}`);
       for (const [name, time] of moment.times) {
         assert.ok(apart(time, actions[name]!.time, LENGTHS[name]!) < 0.03, `${name} at ${t}: ${time} vs ${actions[name]!.time}`);

@@ -13,6 +13,7 @@ export const STUDIO_SECTION_ORDER = [
   'routine',
   'shots',
   'cameraMoves',
+  'slow',
   'dancers',
   'beat',
   'backdrop',
@@ -28,12 +29,13 @@ export function studioSectionSide(id: StudioSectionId): 'left' | 'right' {
 }
 
 /** What is chosen on the timeline. */
-export type StudioFocus = 'move' | 'camera' | 'dancers' | 'music' | 'backdrop';
+export type StudioFocus = 'move' | 'camera' | 'slow' | 'dancers' | 'music' | 'backdrop';
 
 /** The right panel's sections for what is chosen; the first one is what it is about. */
 export const FOCUS_SECTIONS: Readonly<Record<StudioFocus | 'none', readonly [StudioSectionId, ...StudioSectionId[]]>> = {
   move: ['routine'],
   camera: ['shots', 'cameraMoves'],
+  slow: ['slow'],
   dancers: ['dancers'],
   music: ['beat'],
   backdrop: ['backdrop'],
@@ -50,6 +52,7 @@ export const DEFAULT_STUDIO_SECTIONS_OPEN: StudioSectionsOpen = {
   routine: true,
   shots: true,
   cameraMoves: false,
+  slow: true,
   dancers: true,
   beat: true,
   backdrop: true,
