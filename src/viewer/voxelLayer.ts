@@ -21,7 +21,7 @@ function initialStyle(): OuterLayerStyle {
 export const OUTER_LAYER = { style: initialStyle() };
 
 /** Blocks stand this many skin pixels proud of the base layer. */
-export const VOXEL_HEIGHT_PX = 0.6;
+export const VOXEL_HEIGHT_PX = 0.3;
 /** Blocks start this far under the base surface so no seam shows where they meet it. */
 const VOXEL_SINK_PX = 0.02;
 /** A block on the edge of a face reaches over the edge by almost its height, filling the corner. */
