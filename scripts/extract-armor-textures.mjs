@@ -10,7 +10,12 @@
  * Icons: set $ARMOR_PACK to a resource pack (.zip or folder; several joined with the path
  * separator, first wins) to take the item icons (armor pieces, trim templates, trim materials,
  * elytra) from it instead, for example a higher-resolution pack. Icons the pack lacks, or animates,
- * come from the jar. Worn textures always come from the jar.
+ * come from the jar.
+ *
+ * Armor styles: resource packs that redraw worn armor (such as a minimal armor pack) are copied to
+ * public/armor/looks/ beside the game's own, for the Armor tab to switch between. They are found in
+ * the Modrinth app's profiles; $ARMOR_LOOKS adds more. The style worn in the profile played last is
+ * the default. `--looks` refreshes only the styles and leaves everything else as it is.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -103,15 +108,15 @@ function findJar() {
 function openPack(location) {
   try {
     if (fs.statSync(location).isDirectory()) {
-      return { name: path.basename(location), read: (name) => {
+      return { name: path.basename(location), names: filesUnder(location), read: (name) => {
         const file = path.join(location, name);
         return fs.existsSync(file) ? fs.readFileSync(file) : null;
       } };
     }
     const zip = openZip(location);
-    return { name: path.basename(location).replace(/\.zip$/i, ''), read: zip.read };
+    return { name: path.basename(location).replace(/\.zip$/i, ''), read: zip.read, names: zip.names };
   } catch {
-    console.warn(`[armor] Can't read resource pack ${location}; using the game's icons.`);
+    console.warn(`[armor] Can't read resource pack ${location}; skipping it.`);
     return null;
   }
 }
@@ -119,6 +124,103 @@ function openPack(location) {
 function writeManifest(manifest) {
   fs.mkdirSync(OUT_DIR, { recursive: true });
   fs.writeFileSync(path.join(OUT_DIR, 'manifest.json'), JSON.stringify(manifest, null, 2));
+}
+
+/** Every file below a folder, as `/`-separated paths relative to it. */
+function filesUnder(dir) {
+  return fs.readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile())
+    .map((e) => path.relative(dir, path.join(e.parentPath ?? e.path, e.name)).split(path.sep).join('/'));
+}
+
+/** Where a pack's worn texture goes in public/armor (the layout the game's own use), or null for any other file. */
+function wornTexturePath(name) {
+  const m = name.match(/^assets\/minecraft\/textures\/(.+\.png)$/);
+  if (!m) return null;
+  if (m[1] === 'entity/equipment/wings/elytra.png') return 'wings/elytra.png';
+  return /^(entity\/equipment|trims\/entity)\/humanoid(_leggings)?\/[a-z0-9_]+\.png$/.test(m[1]) ? m[1] : null;
+}
+
+/** Resource packs in the Modrinth app's profiles, the profile played last first, each pack name once. */
+function profilePacks() {
+  const appData = process.env.APPDATA ?? path.join(os.homedir(), 'Library', 'Application Support');
+  const root = path.join(appData, 'ModrinthApp', 'profiles');
+  if (!fs.existsSync(root)) return [];
+  const profiles = fs.readdirSync(root)
+    .map((name) => path.join(root, name))
+    .filter((dir) => fs.existsSync(path.join(dir, 'options.txt')) && fs.existsSync(path.join(dir, 'resourcepacks')))
+    .map((dir) => ({ dir, played: fs.statSync(path.join(dir, 'options.txt')).mtimeMs }))
+    .sort((a, b) => b.played - a.played);
+  const found = new Map();
+  profiles.forEach(({ dir }, i) => {
+    const enabled = i === 0 ? enabledPacks(path.join(dir, 'options.txt')) : [];
+    for (const file of fs.readdirSync(path.join(dir, 'resourcepacks'))) {
+      const location = path.join(dir, 'resourcepacks', file);
+      if (found.has(file) || !(/\.zip$/i.test(file) || fs.statSync(location).isDirectory())) continue;
+      found.set(file, { location, order: enabled.indexOf(`file/${file}`) });
+    }
+  });
+  return [...found.values()];
+}
+
+/** The packs a profile has switched on; later ones win. */
+function enabledPacks(optionsFile) {
+  const line = fs.readFileSync(optionsFile, 'utf8').match(/^resourcePacks:(.*)$/m);
+  try {
+    return JSON.parse(line?.[1] ?? '[]');
+  } catch {
+    return [];
+  }
+}
+
+/** "my-minimal-armor-26.4-v1.4" → "My minimal armor". */
+function lookName(packName) {
+  const words = packName.replace(/[-_ ]+v?\d+(\.\d+)+.*$/i, '').replace(/[-_]+/g, ' ').trim() || packName;
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** Copy every armor style found into public/armor/looks/; returns the manifest's part about them. */
+function extractLooks() {
+  const looksDir = path.join(OUT_DIR, 'looks');
+  fs.rmSync(looksDir, { recursive: true, force: true });
+  const extra = (process.env.ARMOR_LOOKS ?? '').split(path.delimiter).filter(Boolean).map((location) => ({ location, order: -1 }));
+  const looks = [];
+  let defaultLook = null;
+  let defaultOrder = -1;
+  for (const { location, order } of [...extra, ...profilePacks()]) {
+    const pack = openPack(location);
+    if (!pack) continue;
+    const textures = pack.names.map((name) => ({ name, out: wornTexturePath(name) })).filter((t) => t.out);
+    if (!textures.some((t) => t.out.startsWith('entity/equipment/humanoid'))) continue;
+    const id = pack.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'pack';
+    if (looks.some((l) => l.id === id)) continue;
+    const write = (out, data) => {
+      const dest = path.join(looksDir, id, out);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.writeFileSync(dest, data);
+    };
+    for (const t of textures) write(t.out, pack.read(t.name));
+    const picture = pack.read('pack.png');
+    if (picture) write('pack.png', picture);
+    looks.push({ id, name: lookName(pack.name), icon: picture ? `looks/${id}/pack.png` : null, textures: textures.map((t) => t.out).sort() });
+    if (order > defaultOrder) {
+      defaultOrder = order;
+      defaultLook = id;
+    }
+  }
+  console.log(`[armor] Armor styles: ${looks.length ? looks.map((l) => l.name).join(', ') : "only the game's"}`);
+  return { looks, defaultLook };
+}
+
+/** Refresh the styles in an extracted public/armor, leaving the game's textures and the icons alone. */
+function refreshLooks() {
+  const file = path.join(OUT_DIR, 'manifest.json');
+  const manifest = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+  if (!manifest?.available) {
+    main();
+    return;
+  }
+  writeManifest({ ...manifest, ...extractLooks() });
 }
 
 const ARMOR_ITEM_PREFIX = { gold: 'golden' };
@@ -257,9 +359,11 @@ function main() {
     trimPatterns: trimPatterns.sort(byId),
     shieldPatterns: shieldPatterns.sort(),
     elytra: elytra ? { texture: 'wings/elytra.png', icon: 'items/elytra.png' } : null,
+    ...extractLooks(),
   });
   console.log(`[armor] ${copied} textures from ${path.basename(jar)} → public/armor/`);
   if (packs.length) console.log(`[armor] Icons from ${usedPacks.size ? [...usedPacks].join(', ') : 'no pack (none had them)'}`);
 }
 
-main();
+if (process.argv.includes('--looks')) refreshLooks();
+else main();

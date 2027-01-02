@@ -16,8 +16,11 @@ import {
   armorLoadoutSlice,
   displayName,
   getArmorLoadout,
+  getArmorLook,
   loadArmorManifest,
   previewArmorLoadout,
+  previewArmorLook,
+  setArmorLook,
   updateArmorLoadout,
   type ArmorLoadout,
   type ArmorSlot,
@@ -66,17 +69,28 @@ function box(title: string | (string | Node)[], ...body: Node[]): HTMLElement {
 
 type PickOption<T extends string> = { value: T; name: string; content: Node };
 
+/** What trying on (null: stop trying) and keeping a choice do. */
+type PickActions<T extends string> = { preview: (value: T | null) => void; keep: (value: T) => void };
+
+function onLoadout<T extends string>(apply: (l: ArmorLoadout, value: T) => void): PickActions<T> {
+  return {
+    preview: (value) => previewArmorLoadout(value === null ? null : (l) => apply(l, value)),
+    keep: (value) => updateArmorLoadout((l) => apply(l, value)),
+  };
+}
+
 /**
  * A box of pick buttons. The header shows the chosen name; hovering (or tabbing to) a button
  * shows its name there and tries it on the character until the pointer leaves, and a click keeps
- * it. `apply` makes the change on whichever outfit it is given.
+ * it. `actions` is how to change the outfit it is given, or what to do for a choice that isn't part of one.
  */
 function pickBox<T extends string>(
   title: string,
   options: PickOption<T>[],
   selected: T | null,
-  apply: (l: ArmorLoadout, value: T) => void
+  actions: ((l: ArmorLoadout, value: T) => void) | PickActions<T>
 ): HTMLElement {
+  const { preview, keep } = typeof actions === 'function' ? onLoadout(actions) : actions;
   const chosen = options.find((o) => o.value === selected)?.name ?? '';
   const valueEl = createEl('span', { className: 'creator-armor-field-value' }, chosen);
   const show = (name: string, previewing: boolean) => {
@@ -95,16 +109,16 @@ function pickBox<T extends string>(
     }, opt.content);
     const tryOn = () => {
       show(opt.name, opt.value !== selected);
-      previewArmorLoadout((l) => apply(l, opt.value));
+      preview(opt.value);
     };
     btn.addEventListener('pointerenter', tryOn);
     btn.addEventListener('focus', tryOn);
-    btn.addEventListener('click', () => updateArmorLoadout((l) => apply(l, opt.value)));
+    btn.addEventListener('click', () => keep(opt.value));
     grid.appendChild(btn);
   }
   const restore = () => {
     show(chosen, false);
-    previewArmorLoadout(null);
+    preview(null);
   };
   grid.addEventListener('pointerleave', restore);
   grid.addEventListener('focusout', (e) => {
@@ -256,6 +270,7 @@ function renderChoices(choices: HTMLElement, manifest: AvailableManifest): void 
   function wholeSetBoxes(): HTMLElement[] {
     const fullSetMaterials = manifest.materials.filter((m) => m.pieces.length === 4);
     return [
+      ...styleBoxes(),
       pickBox('Full set', fullSetMaterials.map((m) => ({ value: m.id, name: displayName(m.id), content: icon(m.icons.chestplate, displayName(m.id)) })),
         ARMOR_SLOTS.every((s) => loadout[s].material === loadout.head.material) ? loadout.head.material : null,
         (l, id) => {
@@ -268,6 +283,24 @@ function renderChoices(choices: HTMLElement, manifest: AvailableManifest): void 
       ),
       ...wholeSetTrimBoxes(),
       box('Textures', createEl('p', { className: 'creator-style-hint' }, `From your Minecraft ${manifest.source.replace(/\.jar$/, '')}${manifest.iconPacks?.length ? `; icons from ${manifest.iconPacks.join(', ')}` : ''}.`)),
+    ];
+  }
+
+  /** Armor style: the game's own textures or a resource pack's, for everyone. No box without packs. */
+  function styleBoxes(): HTMLElement[] {
+    const looks = manifest.looks ?? [];
+    if (!looks.length) return [];
+    const lookOf = (id: string) => looks.find((l) => l.id === id) ?? null;
+    const gameIcon = manifest.materials.find((m) => m.id === 'iron')?.icons.chestplate;
+    return [
+      pickBox('Armor style',
+        [
+          { value: '', name: 'Minecraft', content: icon(gameIcon, 'Minecraft') },
+          ...looks.map((l) => ({ value: l.id, name: l.name, content: icon(l.icon, l.name) })),
+        ],
+        getArmorLook()?.id ?? '',
+        { preview: (id) => previewArmorLook(id === null ? undefined : lookOf(id)), keep: (id) => setArmorLook(lookOf(id)) }
+      ),
     ];
   }
 

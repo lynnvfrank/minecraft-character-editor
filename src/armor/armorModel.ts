@@ -25,6 +25,7 @@ import {
   type ArmorSlot,
   type AvailableManifest,
   type PieceLook,
+  getShownArmorLook,
 } from './catalog';
 import { armorTexture, glintTexture, opacityMask, shieldTexture, trimTexture } from './textures';
 import { logger } from '../lib';
@@ -580,7 +581,7 @@ function disposeGroup(group: THREE.Object3D): void {
 function slotKey(loadout: ArmorLoadout, slot: WornSlot, slim: boolean): string {
   const look = loadout[slot];
   if (!look.on) return '';
-  return `${slot}:${slim ? 'slim' : 'wide'}:${JSON.stringify(look)}`;
+  return `${slot}:${slim ? 'slim' : 'wide'}:${getShownArmorLook()?.id ?? ''}:${JSON.stringify(look)}`;
 }
 
 /**
