@@ -58,11 +58,13 @@ The repo ships source assets, and the app needs a few files derived from them. `
 | 3 | `generate-wardrobe-parts.ts` | `public/wardrobe/parts/<part>/*.png` | Crops each outfit into parts (hat, top, pants, ...) for Wardrobe mixing | A few seconds |
 | 4 | `generate-skin-previews.js` | `previews/` thumbnails for every skin and part | Starts a temporary Vite server and headless Chrome (Puppeteer), then renders each skin and part in 3D for the Wardrobe thumbnails | **Several minutes on the first run** (~1,600 images); later runs only render missing previews |
 
-The skins manifest and the animation GLB are committed, so a fresh clone runs even before step 2 finishes. The parts and previews are gitignored. If nothing has changed, `npm run dev:server` starts Vite alone and skips all four steps.
+The animation GLB is committed, so a fresh clone runs even before step 2 finishes. The parts and previews are gitignored. If nothing has changed, `npm run dev:server` starts Vite alone and skips all four steps.
 
 ### Skins
 
-About 110 sample skins are bundled in `public/wardrobe/skins/`, so the app works right away. They are for testing only and must be replaced before any public release (see `docs/ATTRIBUTION-ASSESSMENT.md`). To add your own skin, put a 64x64 PNG in that folder and rerun `npm run dev`.
+Three sample skins are bundled in `public/wardrobe/skins/`, so the app works right away. They are for testing only and must be replaced before any public release (see `docs/ATTRIBUTION-ASSESSMENT.md`). To add your own skin, put a 64x64 PNG in that folder and rerun `npm run dev`. Git ignores skins you add; their marked parts (`NAME.tags.json`) can be committed.
+
+If the Daily Dress Skin Styler is beside this repo, the dev server copies its skins into `public/wardrobe/daily-dress/` each time it starts, and the Wardrobe's Outfits panel can show them. Git ignores that folder too. `npm run build` copies everything in `public/`, so clear it before making a build to share.
 
 ## Build And Preview (Web)
 

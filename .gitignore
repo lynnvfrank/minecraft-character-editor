@@ -10,6 +10,15 @@ release/
 public/wardrobe/parts/
 public/wardrobe/skins/previews/
 
+# Skins are other people's designs, so they stay on this computer. The app needs these three to start.
+public/wardrobe/skins/*.png
+public/wardrobe/skins/index.json
+!public/wardrobe/skins/2024_03_25_sasha-base--updated--22427415.png
+!public/wardrobe/skins/RunningboyRig.png
+!public/wardrobe/skins/skin-base.png
+# Copied from the Daily Dress Skin Styler when the dev server starts
+public/wardrobe/daily-dress/
+
 # Local and editor files
 .env
 .DS_Store

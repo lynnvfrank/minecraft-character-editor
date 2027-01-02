@@ -1,10 +1,20 @@
 const { handleApi, getLogRelayConfig, buildLogUrlParams } = require('./api.js');
 const { createSkinTagsHandler } = require('./skinTagsApi.js');
+const { copyDailyDressSkins } = require('./dailyDressSkins.js');
 const { createDailyIntrosHandler } = require('./dailyIntrosApi.js');
 
 module.exports = function apiPlugin() {
   return {
     name: 'api',
+    configResolved(config) {
+      if (config.command !== 'serve') return;
+      try {
+        const count = copyDailyDressSkins(config.root, { publicDir: config.publicDir });
+        if (count !== null) console.log(`  ➜  Daily Dress skins: ${count}`);
+      } catch (err) {
+        console.warn('[daily-dress] Could not copy the skins:', err.message);
+      }
+    },
     configureServer(server) {
       server.middlewares.use(createSkinTagsHandler(server.config.publicDir));
       server.middlewares.use(createDailyIntrosHandler(server.config.root));
