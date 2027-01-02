@@ -3,6 +3,7 @@
  * and recolors the 3D scene to match.
  */
 
+import { createIcon } from '../creator/icons';
 import { setSkyTheme, type SkyTheme } from '../viewer/scene';
 
 export type Theme = 'bright' | 'dark';
@@ -66,7 +67,7 @@ export function initTheme(): void {
   btn.className = 'theme-toggle-btn';
   const sync = () => {
     const next = current === 'bright' ? 'dark' : 'bright';
-    btn.textContent = current === 'bright' ? '☾' : '☀';
+    btn.replaceChildren(createIcon(current === 'bright' ? 'moon' : 'sun', { width: 18, height: 18 }));
     btn.title = `Switch to ${next} theme`;
     btn.setAttribute('aria-label', btn.title);
   };

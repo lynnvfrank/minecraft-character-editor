@@ -2,15 +2,16 @@
  * Home-view selection and free camera.
  *
  * - Click a character to select it. A crowd character is swapped into the primary slot first
- *   (see crowdController.swapIntoPrimary), so the Move panel, Design button and creator all act
+ *   (see crowdController.swapIntoPrimary), so the Move panel and the creator act
  *   on whoever is selected. The selected character stops what it's doing and idles.
  * - Click empty ground or press Escape to deselect; the character goes back to doing its own thing.
  * - Right-click the ground (without dragging) to walk there. With nobody selected, the main
  *   character is selected first. A small marker shows where they're headed.
- * - `body[data-selection]` is "selected" or "none"; CSS shows the Move panels and Design button
- *   only while something is selected.
- * - Camera: orbit/zoom/pan anywhere (no longer pinned to the middle). While a character is
- *   selected the camera follows it; otherwise arrow keys / WASD glide the camera over the ground.
+ * - `body[data-selection]` is "selected" or "none"; CSS shows the Move panels only while something
+ *   is selected.
+ * - Camera: orbit/zoom/pan anywhere (no longer pinned to the middle). Selecting a character makes
+ *   the camera follow it. Moving the view yourself (right-drag, arrow keys / WASD) lets go: they
+ *   stay selected and the view stays put, until they or their name at the top is clicked.
  */
 import * as THREE from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -58,6 +59,8 @@ const CHARACTER_HEIGHT = 1.9;
 /** Heights on a character of which one has to be seen for a click to count: head, chest, legs. */
 const SEEN_AT = [1.7, 1.1, 0.4];
 const FOLLOW_RATE = 4;
+/** The camera's target moving more than this in a frame, other than by following, is the user's doing. */
+const USER_MOVE = 1e-3;
 const PAN_SPEED = 5;
 /** On select, ease the camera to within this distance if it's farther away. */
 const SELECT_MAX_DISTANCE = 7;
@@ -85,6 +88,12 @@ export type SelectionController = ReturnType<typeof createSelectionController>;
 
 export function createSelectionController(deps: SelectionControllerDeps) {
   let selected = false;
+  /** The camera goes along with the selected character, until the user moves the view. */
+  let following = false;
+  /** What the camera looked at after the last frame; elsewhere now means the user moved it. */
+  let lastTarget: THREE.Vector3 | null = null;
+  /** A drag glides on after the button is released; that must not undo a click to follow again. */
+  let gliding = false;
   /** Camera distance to ease toward after selecting (null = leave the zoom alone). */
   let zoomTo: number | null = null;
   const heldKeys = new Set<string>();
@@ -102,7 +111,7 @@ export function createSelectionController(deps: SelectionControllerDeps) {
   const marker = createWalkMarker();
   deps.getSceneContext().scene.add(marker);
   let markerAge = Infinity;
-  const pill = createPill(() => deselect());
+  const pill = createPill(() => deselect(), () => follow());
 
   function primary(): CharacterState | undefined {
     return deps.getSceneContext().characters[deps.getPrimaryCharacterId()];
@@ -121,10 +130,27 @@ export function createSelectionController(deps: SelectionControllerDeps) {
     deps.fadeToAction(char, char.idleAction, 0.4);
   }
 
+  /** Bring the selected character back to the middle and stay with them. */
+  function follow(): void {
+    const { camera, controls } = deps.getSceneContext();
+    following = selected;
+    gliding = true;
+    zoomTo = following && camera.position.distanceTo(controls.target) > SELECT_MAX_DISTANCE ? SELECT_MAX_DISTANCE : null;
+  }
+
+  function letGo(): void {
+    following = false;
+    zoomTo = null;
+  }
+
   function select(id: string): void {
     const primaryId = deps.getPrimaryCharacterId();
     let char = deps.getSceneContext().characters[id];
     if (!char) return;
+    if (selected && id === primaryId && !following) {
+      follow(); // only back to them: they carry on with what they're doing
+      return;
+    }
     if (id !== primaryId) {
       if (!deps.crowd.isCrowdCharacter(id)) return;
       deps.animationManager.stop();
@@ -140,16 +166,14 @@ export function createSelectionController(deps: SelectionControllerDeps) {
     deps.characterAI?.setSuspended(true);
     if (wasSelected) deps.animationManager.stop();
     settleToIdle(char);
-    const cam = deps.getSceneContext();
-    const dist = cam.camera.position.distanceTo(cam.controls.target);
-    zoomTo = dist > SELECT_MAX_DISTANCE ? SELECT_MAX_DISTANCE : null;
+    follow();
     syncDom();
   }
 
   function deselect(): void {
     if (!selected) return;
     selected = false;
-    zoomTo = null;
+    letGo();
     deps.characterAI?.setSuspended(false);
     syncDom();
   }
@@ -191,6 +215,7 @@ export function createSelectionController(deps: SelectionControllerDeps) {
   const canvas = deps.getSceneContext().renderer.domElement;
   let down: { x: number; y: number; id: number; button: number } | null = null;
   canvas.addEventListener('pointerdown', (e) => {
+    gliding = false;
     down = e.button === 0 || e.button === 2 ? { x: e.clientX, y: e.clientY, id: e.pointerId, button: e.button } : null;
   });
   canvas.addEventListener('pointerup', (e) => {
@@ -231,6 +256,7 @@ export function createSelectionController(deps: SelectionControllerDeps) {
       const char = primary();
       if (!char) return;
       select(char.id);
+      letGo(); // the view stays on the place that was clicked
     }
     marker.position.set(target.x, target.y + 0.02, target.z);
     markerAge = 0;
@@ -247,7 +273,7 @@ export function createSelectionController(deps: SelectionControllerDeps) {
       deselect();
       return;
     }
-    if (selected || e.altKey || e.ctrlKey || e.metaKey || !PAN_KEYS[e.code]) return;
+    if (e.altKey || e.ctrlKey || e.metaKey || !PAN_KEYS[e.code]) return;
     e.preventDefault();
     heldKeys.add(e.code);
   });
@@ -290,15 +316,22 @@ export function createSelectionController(deps: SelectionControllerDeps) {
       controls.minDistance = 0;
       controls.maxDistance = Infinity;
       heldKeys.clear();
+      lastTarget = null;
       return;
     }
     controls.maxPolarAngle = HOME_MAX_POLAR;
     controls.minDistance = HOME_MIN_DISTANCE;
     controls.maxDistance = HOME_MAX_DISTANCE;
     controls.screenSpacePanning = false; // right-drag pans along the ground
-    if (deps.getTransitionInFlight()) return;
+    if (deps.getTransitionInFlight()) {
+      lastTarget = null;
+      return;
+    }
+    const moved = !!lastTarget && lastTarget.distanceTo(controls.target) > USER_MOVE;
+    if (!moved) gliding = false;
+    if (heldKeys.size > 0 || (moved && !gliding)) letGo();
 
-    if (selected && char) {
+    if (following && char) {
       // Follow: slide target and camera together so the view keeps its angle.
       tmp.copy(char.container.position).setY(char.container.position.y + 1).sub(controls.target);
       moveCamera(controls, camera, tmp.multiplyScalar(1 - Math.exp(-FOLLOW_RATE * step)));
@@ -329,14 +362,15 @@ export function createSelectionController(deps: SelectionControllerDeps) {
       }
     }
     // Over hills the view rises and sinks with the ground.
-    const ground = selected ? undefined : deps.heightAt?.(controls.target);
+    const ground = following ? undefined : deps.heightAt?.(controls.target);
     if (ground !== undefined) moveCamera(controls, camera, tmp.set(0, (ground + 1 - controls.target.y) * (1 - Math.exp(-FOLLOW_RATE * step)), 0));
     clampTarget(controls, camera);
-    // Out of any hill. Not with someone selected: what is in front of them is left out anyway, and
+    // Out of any hill. Not while following someone: what is in front of them is left out anyway, and
     // next to a cliff or an upper floor the view would be thrown up onto it.
-    const under = selected ? undefined : deps.heightAt?.(camera.position);
+    const under = following ? undefined : deps.heightAt?.(camera.position);
     if (under !== undefined && under < controls.target.y + HILL && camera.position.y < under + 0.6)
       camera.position.y += (under + 0.6 - camera.position.y) * (1 - Math.exp(-LIFT_RATE * step));
+    lastTarget = (lastTarget ?? new THREE.Vector3()).copy(controls.target);
   }
 
   /** Look at a place from where the home view starts. */
@@ -385,12 +419,17 @@ function createWalkMarker(): THREE.Mesh {
 }
 
 /** Top-center hint: "Click a character" when nothing is selected, the selected name + ✕ otherwise. */
-function createPill(onDeselect: () => void) {
+function createPill(onDeselect: () => void, onFollow: () => void) {
   const root = document.createElement('div');
   root.className = 'selection-pill';
   root.setAttribute('role', 'status');
-  const text = document.createElement('span');
+  const text = document.createElement('button');
+  text.type = 'button';
   text.className = 'selection-pill-text';
+  text.addEventListener('click', (e) => {
+    onFollow();
+    if (e.detail > 0) text.blur();
+  });
   const close = document.createElement('button');
   close.type = 'button';
   close.className = 'selection-pill-close';
@@ -405,6 +444,8 @@ function createPill(onDeselect: () => void) {
     setSelected(isSelected: boolean, label: string) {
       root.classList.toggle('is-selected', isSelected);
       text.textContent = isSelected ? `Selected: ${label}` : 'Click a character to select it';
+      text.disabled = !isSelected;
+      text.title = isSelected ? 'Show them' : '';
       close.hidden = !isSelected;
     },
   };

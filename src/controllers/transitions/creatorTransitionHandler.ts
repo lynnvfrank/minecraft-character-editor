@@ -2,15 +2,16 @@
  * Creator transition handler: coordinates viewer↔creator transitions
  * with camera animation and mode machine sync.
  *
- * Design click → enterCreator() → hash → mode machine → applyRoute
- * Home button → exitCreator() → hash → mode machine → applyRoute
- * "Dance in studio" → exitCreator('#/studio'): the same exit, landing on another route.
+ * The mode menu calls goTo(mode); every way ends in hash → mode machine → applyRoute.
+ * Home → Design: enterCreator(). Design → Home or Studio: exitCreator(hash).
+ * The studio is its own stage, so to and from it there is no camera move to wait for.
  */
 
 import { type EditMode, type DrawingTool } from '../../creator/api';
 import { getPrimaryCharacterId } from '../../domain';
 import type { CharacterState } from '../characterTypes';
 import type { CameraPose } from '../creatorPose';
+import type { ModeId } from '../../ui/modeMenuState';
 
 export type CreatorTransitionHandlerDeps = {
   getRoute: () => string;
@@ -27,7 +28,7 @@ export type CreatorTransitionHandlerDeps = {
   setActiveTool: (tool: DrawingTool) => void;
   getCreatorHash: (mode?: EditMode) => string;
   sleep: (ms: number) => Promise<void>;
-  updateRouteButtonsState: () => void;
+  updateModeMenu: () => void;
   logTransition: (stage: string, extra?: Record<string, unknown>) => void;
   animationManager: {
     stop: () => void;
@@ -44,7 +45,7 @@ export function createCreatorTransitionHandler(deps: CreatorTransitionHandlerDep
 
   function setInFlight(value: boolean) {
     transitionInFlight = value;
-    deps.updateRouteButtonsState();
+    deps.updateModeMenu();
   }
 
   /** The route follows the hash a moment later; until then this is still the same transition. */
@@ -97,7 +98,7 @@ export function createCreatorTransitionHandler(deps: CreatorTransitionHandlerDep
     setInFlight(true);
     deps.normalizeLayerStateForNonEditMode();
     deps.setActiveTool('navigate');
-    deps.updateRouteButtonsState();
+    deps.updateModeMenu();
     try {
       document.body.dataset.creatorExiting = '1';
       await Promise.all([
@@ -116,9 +117,22 @@ export function createCreatorTransitionHandler(deps: CreatorTransitionHandlerDep
     }
   }
 
+  async function goTo(mode: ModeId): Promise<void> {
+    if (transitionInFlight) return;
+    const route = deps.getRoute();
+    if (mode === 'design') {
+      if (route === 'viewer') await enterCreator();
+      else location.hash = deps.getCreatorHash(deps.getEditMode());
+      return;
+    }
+    const hash = mode === 'studio' ? '#/studio' : '#/';
+    if (route === 'creator') await exitCreator(hash);
+    else location.hash = hash;
+  }
+
   function getTransitionInFlight(): boolean {
     return transitionInFlight;
   }
 
-  return { enterCreator, exitCreator, getTransitionInFlight, getHeading: () => heading };
+  return { goTo, getTransitionInFlight, getHeading: () => heading };
 }

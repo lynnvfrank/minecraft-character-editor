@@ -1,10 +1,9 @@
 /**
- * Which armor each character wears: holder key (bundled skin path or `outfit:<id>`, as for held
- * items) → outfit. A character nobody dressed wears none; its outfit starts as a copy of the last
+ * Which armor each character wears: character key (bundled skin path or `outfit:<id>`) → outfit. A character nobody dressed wears none; its outfit starts as a copy of the last
  * design made, switched off. Saved in localStorage, except for skins that can't be named later
  * (unsaved designs), which are remembered for this visit only.
  */
-import { isHolderKey } from '../domain/heldItems';
+import { isCharacterKey } from '../domain/characterKey';
 import type { KeyValueStorage } from '../state/residentsStore';
 import type { ArmorLoadout } from './catalog';
 
@@ -39,12 +38,12 @@ export function createArmorLoadoutStore(storage: KeyValueStorage | null, default
   const worn = new Map<string, ArmorLoadout>();
   if (isObject(saved) && isObject(saved.characters)) {
     for (const [key, look] of Object.entries(saved.characters)) {
-      if (isHolderKey(key) && isObject(look)) worn.set(key, complete(look));
+      if (isCharacterKey(key) && isObject(look)) worn.set(key, complete(look));
     }
   }
 
   function save(): void {
-    const characters = Object.fromEntries([...worn].filter(([key]) => isHolderKey(key)));
+    const characters = Object.fromEntries([...worn].filter(([key]) => isCharacterKey(key)));
     try {
       storage?.setItem(ARMOR_KEY, JSON.stringify({ lastDesign, characters }));
     } catch {

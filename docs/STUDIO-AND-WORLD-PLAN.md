@@ -39,7 +39,6 @@ Built features are merged into `feat/studio-world-essentials`; in-progress ones 
 | Studio panel polish | In progress | Collapsible sections with summaries, clips first, group framing fixes, a REC badge |
 | Village photo mode | Built (`feat/world-photo`) | Camera button hides all chrome; Snap (optional Polaroid card), Record, Lens, Tilt, Freeze, saved camera spots. Not yet watched in a browser |
 | Weather | In progress | Rain and snow particles that share the day and night lighting |
-| Held items | Not started | A torch, tool or flower in hand, previewed from the Wardrobe |
 
 ## Phase 3: building and sharing
 

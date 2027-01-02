@@ -5,6 +5,8 @@
 // Camera button: bottom-right stack, above Residents (100px), About (56px) and the theme toggle.
 .photo-mode-btn {
   position: fixed;
+  display: grid;
+  place-items: center;
   right: 12px;
   bottom: 144px;
   z-index: 50;

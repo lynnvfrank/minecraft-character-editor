@@ -2,6 +2,7 @@
  * About / Attribution panel: a "?" button (bottom-right, home view) that opens an overlay
  * crediting libraries and assets. Keep in sync with docs/ATTRIBUTION-ASSESSMENT.md.
  */
+import { createIcon } from '../creator/icons';
 
 interface Credit {
   name: string;
@@ -66,7 +67,8 @@ function creditList(title: string, items: Credit[]): HTMLElement {
 export function initAboutPanel(): void {
   if (document.getElementById('about-btn')) return;
 
-  const btn = el('button', 'about-btn', '?');
+  const btn = el('button', 'about-btn');
+  btn.append(createIcon('help', { width: 18, height: 18 }));
   btn.type = 'button';
   btn.id = 'about-btn';
   btn.title = 'About, backup & credits';

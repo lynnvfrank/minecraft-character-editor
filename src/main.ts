@@ -37,7 +37,6 @@ import {
   applyFocusedSoloForWardrobeLayer,
   setLayersPanelFocusedListExpanded,
   flushDeferredWardrobeLibraryPanelsAfterCamera,
-  exportTo64x64DataURL,
 } from './creator';
 import { EDIT_MODE_ARMOR, EDIT_MODE_STYLE, EDIT_MODE_WARDROBE, type EditMode } from './creator/api';
 import { getArmorFocus, onArmorFocusChanged } from './creator/armorPanel';
@@ -105,7 +104,7 @@ import { createPreviewRouteRuntime } from './controllers/previewRouteRuntime';
 import { createCreatorPreviewController } from './controllers/creatorPreview';
 import { createRouter, presetPoseAt } from './controllers/router';
 import { createAppContext } from './controllers/appContext';
-import { createRouteButtons } from './ui/routeButtons';
+import { createModeMenu } from './ui/modeMenu';
 import { createArmModelState } from './state/armModelState';
 import { initTheme } from './ui/theme';
 import { initAboutPanel } from './ui/aboutPanel';
@@ -114,7 +113,6 @@ import { createResidentsPanel } from './ui/residentsPanel';
 import { createResidentsStore } from './state/residentsStore';
 import { getOutfitsStore } from './state/outfitsStore';
 import { createOutfitResidents } from './controllers/outfitResidents';
-import { createCreatorToWorld } from './controllers/creatorToWorld';
 import { outfitIdFromKey } from './domain/residents';
 import { createStudioPanel } from './ui/studioPanel';
 import { createStudioCapturePanel } from './ui/studioCapturePanel';
@@ -165,7 +163,6 @@ import {
   initElectronStatus,
 } from './ui';
 import { createThumbnailCapture } from './viewer/thumbnailCapture';
-import { setupHeldItems } from './controllers/heldItemsSetup';
 import { createSkinCompositor, loadCachedImage } from './viewer/skinCompositor';
 import { setSkinDisplayRedraw } from './viewer/skinDisplayOverlay';
 import { registerCapture3DThumbnail, registerCapture3DPartThumbnail } from './viewer/capture3DThumbnail';
@@ -461,7 +458,7 @@ const previewRuntime = createPreviewRouteRuntime({
   baseSkinCandidates: PREVIEW_BASE_SKIN_CANDIDATES,
   fallbackSkinPath: FALLBACK_SKINS[0]?.path ?? null,
 });
-const routeButtons = createRouteButtons(() => getCreatorTransitionInFlight());
+const modeMenu = createModeMenu({ getRoute, getTransitionInFlight: () => getCreatorTransitionInFlight() });
 const router = createRouter({
   creator: {
     init: initCreator,
@@ -479,7 +476,7 @@ const router = createRouter({
   updateCreatorViewPlacement: updateCreator3DViewPlacement,
   ensureViewerLayout: ensureViewerFullWidthLayout,
   resumeHome: resumeHomeMode,
-  onApplied: () => routeButtons.update(),
+  onApplied: () => modeMenu.update(),
   studio: {
     enter: () => app.tryGet('studio')?.enter(),
     exit: () => app.tryGet('studio')?.exit(),
@@ -716,11 +713,8 @@ async function main(): Promise<void> {
   const outfitResidents = createOutfitResidents(outfits);
   const movePanel = createMovePanel({
     getRoute,
-    getCamera: () => sceneContext?.camera ?? null,
-    getCharacterPosition: () => getCharacter(getPrimaryCharacterId())?.container.position ?? null,
     getAnimationManager: () => app.tryGet('animation') ?? null,
     onUserControl: () => app.tryGet('characterAI')?.userTookControl(),
-    canControl: () => app.tryGet('selection')?.isSelected() ?? false,
     savedSequences,
   });
   setupCreatorCameraLight(sceneContext.camera);
@@ -956,15 +950,6 @@ async function main(): Promise<void> {
     write: (mode) => weatherStore.setMode(mode),
     describe: (mode) => WEATHER_LABELS[mode],
   });
-  const heldItems = setupHeldItems({
-    storage: getLocalStorage(),
-    getSceneContext,
-    getPrimary: () => getCharacter(getPrimaryCharacterId()),
-    getDancers: () => studioDancers.characters(),
-    keyOf: outfitResidents.keyOf,
-    getTimeOfDay: () => timeOfDay.get().time,
-    saveRegistry,
-  });
   const studioDancers = createStudioDancersController({
     getSceneContext,
     getLead: () => getCharacter(getPrimaryCharacterId()),
@@ -1164,34 +1149,14 @@ async function main(): Promise<void> {
     setActiveTool,
     getCreatorHash,
     sleep,
-    updateRouteButtonsState: routeButtons.update,
+    updateModeMenu: modeMenu.update,
     logTransition,
     animationManager,
     resumeHomeMode,
     CREATOR_EXIT_ANIMATION_MS
   });
   app.provide('transitions', { getTransitionInFlight: creatorTransitionHandler.getTransitionInFlight, getHeading: creatorTransitionHandler.getHeading });
-  routeButtons.setup(creatorTransitionHandler);
-  // Creator "Send to village" / "Dance in studio" (buttons in the creator's Keep/Save panel).
-  createCreatorToWorld({
-    getRoute,
-    hasSkin: getCreatorCanvasPopulated,
-    exportSkin: exportTo64x64DataURL,
-    getArmModel: armModelState.getResolved,
-    outfits,
-    residents,
-    getPresentSkins: crowd.presentSkins,
-    getAvailableSkins: rosterSkins,
-    cap: crowd.residentsCap,
-    wearOutfit: (dataUrl) => {
-      const char = getCharacter(getPrimaryCharacterId());
-      if (!char) return;
-      char.currentSkin = dataUrl;
-      router.noteCreatorLoadedPath(dataUrl);
-      viewerUIController.highlightActiveSkin(char.id, dataUrl);
-    },
-    exitCreator: creatorTransitionHandler.exitCreator,
-  }).start();
+  modeMenu.setup((mode) => void creatorTransitionHandler.goTo(mode));
 
   const characterEventsController = createCharacterEventsController({
     getCharacter,
@@ -1242,7 +1207,6 @@ async function main(): Promise<void> {
     blockWorld?.standOnGround(Object.values(sceneContext.characters).map((c) => c.container));
     app.tryGet('selection')?.update(delta, route);
     studioDancers.update(delta, route); // after studio.update: mirrors what it applied this frame
-    heldItems.update(route);
     const target = sceneContext.controls.target;
     setSunFocus(target.x, target.z, sceneContext.camera.position.distanceTo(target), blockWorld?.isShown() ? blockWorld.heightAt(target) : 0);
   }
@@ -1350,9 +1314,8 @@ async function main(): Promise<void> {
     isInSight: blockWorld?.isInSight,
     walkTo: (target) => {
       app.tryGet('characterAI')?.userTookControl();
-      animationManager.stop();
       animationManager.setLastActivity();
-      void animationManager.walkTo(target, 1);
+      void animationManager.walkNow(target);
     },
   }));
   // Another world: its own lamps, and everyone onto ground that can be walked on.

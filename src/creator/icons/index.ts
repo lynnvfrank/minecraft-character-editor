@@ -35,6 +35,11 @@ import modeCameraUpRaw from './mode.camera.up.svg?raw';
 import modeCameraDownRaw from './mode.camera.down.svg?raw';
 import modeCameraInRaw from './mode.camera.in.svg?raw';
 import modeCameraOutRaw from './mode.camera.out.svg?raw';
+import helpRaw from './help.svg?raw';
+import moonRaw from './moon.svg?raw';
+import placeRaw from './place.svg?raw';
+import residentsRaw from './residents.svg?raw';
+import sunRaw from './sun.svg?raw';
 import modeCameraRecenterRaw from './mode.camera.recenter.svg?raw';
 import modeLightShaderRaw from './mode.light.shader.svg?raw';
 import modeLightSunsetRaw from './mode.light.sunset.svg?raw';
@@ -65,6 +70,11 @@ const ICONS_RAW = {
   modeCreator2D: modeCreator2DRaw,
   modeCreator3D: modeCreator3DRaw,
   modeCamera: modeCameraRaw,
+  help: helpRaw,
+  moon: moonRaw,
+  place: placeRaw,
+  residents: residentsRaw,
+  sun: sunRaw,
   modeCameraFree: modeCameraFreeRaw,
   modeCameraFocused: modeCameraFocusedRaw,
   modeCameraLeft: modeCameraLeftRaw,

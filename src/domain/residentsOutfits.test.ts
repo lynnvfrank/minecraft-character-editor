@@ -1,7 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addResident,
   crowdSkinsFor,
   diffResidents,
   isCustomSkin,
@@ -60,24 +59,5 @@ describe('residents: my outfits', () => {
       toRemove: ['crowd-2', 'crowd-4'],
     });
     assert.deepEqual(diffResidents(crowd, ['a'], available).toRemove, ['crowd-1', 'crowd-2', 'crowd-4']);
-  });
-
-  test('addResident: starts from the stored roster or from who is present, and respects the cap', () => {
-    const available = [...ALL, 'outfit:x'];
-    assert.deepEqual(addResident(['a', 'b'], ['c'], available, 4, 'outfit:x'), {
-      roster: ['a', 'b', 'outfit:x'],
-      outcome: 'added',
-    });
-    assert.deepEqual(addResident(null, ['c', 'd', 'blob:edited'], available, 4, 'outfit:x'), {
-      roster: ['c', 'd', 'outfit:x'],
-      outcome: 'added',
-    });
-    assert.deepEqual(addResident([], ['c'], available, 4, 'outfit:x'), { roster: ['outfit:x'], outcome: 'added' });
-    assert.deepEqual(addResident(['a', 'outfit:x'], [], available, 4, 'outfit:x'), {
-      roster: ['a', 'outfit:x'],
-      outcome: 'already',
-    });
-    assert.deepEqual(addResident(['a', 'b'], [], available, 2, 'outfit:x'), { roster: ['a', 'b'], outcome: 'full' });
-    assert.equal(addResident(['a'], [], available, 4, 'outfit:gone').outcome, 'unknown');
   });
 });

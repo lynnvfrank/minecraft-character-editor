@@ -23,6 +23,7 @@ import {
   waypointToWorld,
   wrapAngle,
 } from './wander';
+import { LOOK_AHEAD, stepPace, steerYaw } from './walkSteer';
 
 /** Minimal character state required for animation manager (main's CharacterState extends this) */
 export type CharacterStateLike = {
@@ -155,12 +156,19 @@ export function createAnimationManager(deps: AnimationManagerDeps) {
     points: THREE.Vector3[];
     /** Cumulative distance along `points`. */
     cum: number[];
-    /** Duration of position lerp (main walking) */
-    walkPhaseSec: number;
+    /** Units per second at full pace. */
+    speed: number;
+    /** Share of full pace right now: picks up from standing, drops while turning. */
+    pace: number;
+    /** Distance covered along `points`. */
+    travelled: number;
     /** Durations for transition clips (0 if clip missing) */
     startPhaseSec: number;
     stopPhaseSec: number;
-    totalSec: number;
+    /** When the stop clip began, and how far along the walk was then. */
+    stopping: { at: number; from: number } | null;
+    /** Another walk takes over in mid-stride: no idle clip in between. */
+    handingOver: boolean;
     elapsed: number;
     phase: WalkPhase;
     resolve: () => void;
@@ -198,8 +206,8 @@ export function createAnimationManager(deps: AnimationManagerDeps) {
 
   /** Compensation must outlast the fade out of the turn clip. */
   const TURN_SETTLE_SEC = 0.6;
-  /** How quickly facing steers toward the walk direction (higher = snappier). */
-  const WALK_STEER_RATE = 8;
+  /** The stop clip begins this far before the end. */
+  const STOP_DISTANCE = 0.12;
 
   /** Cached root-rotation interpolants per clip. */
   const rootInterpolants = new WeakMap<THREE.AnimationClip, THREE.Interpolant | null>();
@@ -367,11 +375,10 @@ export function createAnimationManager(deps: AnimationManagerDeps) {
     char: CharacterStateLike,
     targetFacing: number,
     distance: number,
-    _gen: number,
-    _beforeWalk = false
+    _gen: number
   ): Promise<void> {
     const MIN_DISTANCE_FOR_TURN = 0.5;
-    const TURN_THRESHOLD = 0.3; // ~17° — small corrections are handled by walk steering
+    const TURN_THRESHOLD = 0.3; // ~17°
 
     if (distance < MIN_DISTANCE_FOR_TURN) {
       logger.debug('animation', 'Turn skipped', { reason: 'distance', distance });
@@ -436,16 +443,31 @@ export function createAnimationManager(deps: AnimationManagerDeps) {
   async function turnTo(targetFacingRad: number): Promise<void> {
     const char = getCharacter(CHAR_ID);
     if (!char) return;
-    await playTurnToFace(char, targetFacingRad, 1, sequenceGeneration, false);
+    await playTurnToFace(char, targetFacingRad, 1, sequenceGeneration);
     // Fade out the clamped turn clip; compensation follows its weight down.
     if (char.idleAction && !activeWalk) fadeToAction(char, char.idleAction, 0.3);
   }
 
-  /** Move character to target over time. Target is clamped to trapezoid bounds. */
+  /**
+   * Walk somewhere at once, dropping whatever was going on. A character already walking keeps its
+   * stride and bends toward the new place.
+   */
+  function walkNow(target: THREE.Vector3, speed = 1): Promise<void> {
+    const walk = activeWalk;
+    const pace = walk && walk.phase === 1 ? walk.pace : 0;
+    if (walk) walk.handingOver = pace > 0;
+    stop();
+    return walkTo(target, speed, pace);
+  }
+
+  /**
+   * Move character to target over time, turning on the way. Target is clamped to trapezoid bounds.
+   * `pace` above 0 carries on from a walk in progress (see walkNow).
+   */
   async function walkTo(
     target: THREE.Vector3 | [number, number, number],
     speed = 1,
-    gen = sequenceGeneration
+    pace = 0
   ): Promise<void> {
     const char = getCharacter(CHAR_ID);
     if (!char) return;
@@ -467,6 +489,7 @@ export function createAnimationManager(deps: AnimationManagerDeps) {
       const route = deps.planWalk(start, end);
       if (!route || route.length === 0) {
         isInWalkTo = false;
+        if (pace > 0 && char.idleAction) fadeToAction(char, char.idleAction, 0.3);
         return;
       }
       points = [start.clone(), ...route];
@@ -475,14 +498,13 @@ export function createAnimationManager(deps: AnimationManagerDeps) {
     const cum = [0];
     for (let i = 1; i < points.length; i++) cum.push(cum[i - 1]! + points[i - 1]!.distanceTo(points[i]!));
     const distance = cum[cum.length - 1]!;
-    const durationSec = Math.max(distance / Math.max(speed, 0.1), 0.1);
+    if (distance < 0.05) {
+      isInWalkTo = false;
+      if (pace > 0 && char.idleAction) fadeToAction(char, char.idleAction, 0.3);
+      return;
+    }
 
-    const first = points[1]!;
-    const targetFacing = Math.atan2(first.x - start.x, first.z - start.z);
-    await playTurnToFace(char, targetFacing, distance, gen, true);
-    if (gen !== sequenceGeneration) return;
-
-    // Walk steering owns facing from here (also keeps cancelling the turn clip as it fades)
+    // Walk steering owns facing from here (also keeps cancelling a turn clip as it fades)
     if (!ownsFacing) {
       facing = getFacing();
       ownsFacing = true;
@@ -495,20 +517,18 @@ export function createAnimationManager(deps: AnimationManagerDeps) {
     const startPhaseSec = startWalkingAction ? START_WALKING_FRAMES / FPS : 0;
     const stopPhaseSec = stopWalkingAction ? STOP_WALKING_FRAMES / FPS : 0;
 
-    const walkPhaseSec = durationSec;
-    const totalSec = startPhaseSec + walkPhaseSec + stopPhaseSec;
-
     logger.info('animation', 'Walk start', {
       start: [start.x, start.y, start.z],
       end: [end.x, end.y, end.z],
-      walkPhaseSec,
+      distance,
       startPhaseSec,
       stopPhaseSec,
-      totalSec,
       speed
     });
 
-    if (startWalkingAction) {
+    if (pace > 0) {
+      // Still walking: the walk clip just goes on.
+    } else if (startWalkingAction) {
       startWalkingAction.reset();
       startWalkingAction.setLoop(THREE.LoopOnce, 0);
       startWalkingAction.clampWhenFinished = true;
@@ -526,19 +546,22 @@ export function createAnimationManager(deps: AnimationManagerDeps) {
         end,
         points,
         cum,
-        walkPhaseSec,
-        startPhaseSec,
+        speed: Math.max(speed, 0.1),
+        pace,
+        travelled: 0,
+        startPhaseSec: pace > 0 ? 0 : startPhaseSec,
         stopPhaseSec,
-        totalSec,
+        stopping: null,
+        handingOver: false,
         elapsed: 0,
-        phase: 0,
+        phase: pace > 0 ? 1 : 0,
         resolve: () => {
           const facingDeg = ((char.model.rotation.y * 180) / Math.PI).toFixed(1);
           logger.info('animation', 'Walk end', {
             pos: [root.position.x, root.position.y, root.position.z],
             facingDeg
           });
-          if (char.idleAction) fadeToAction(char, char.idleAction!, 0.3);
+          if (char.idleAction && !activeWalk?.handingOver) fadeToAction(char, char.idleAction, 0.3);
           isInWalkTo = false;
           settleSec = Math.max(settleSec, 0.3);
           resolve();
@@ -590,7 +613,7 @@ export function createAnimationManager(deps: AnimationManagerDeps) {
         target: Array.isArray(step.target) ? step.target : [target.x, target.y, target.z],
         speed: step.speed ?? 1
       });
-      await walkTo(target, step.speed ?? 1, gen);
+      await walkTo(target, step.speed ?? 1);
     } else if (step.type === 'pause') {
       const durationSec =
         step.min != null && step.max != null
@@ -712,25 +735,44 @@ export function createAnimationManager(deps: AnimationManagerDeps) {
     }
   }
 
+  const lookAt = new THREE.Vector3();
+
   function tick(deltaSec: number) {
     tickTurn(deltaSec);
     if (activeWalk) {
       const aw = activeWalk;
-      const prevElapsed = aw.elapsed;
       aw.elapsed += deltaSec;
+      const total = aw.cum[aw.cum.length - 1]!;
 
-      const transitionToWalk = prevElapsed < aw.startPhaseSec && aw.elapsed >= aw.startPhaseSec;
-      const transitionToStop =
-        aw.elapsed >= aw.startPhaseSec + aw.walkPhaseSec &&
-        prevElapsed < aw.startPhaseSec + aw.walkPhaseSec;
-
-      if (aw.elapsed < aw.startPhaseSec) {
-        aw.phase = 0;
-      } else if (aw.elapsed < aw.startPhaseSec + aw.walkPhaseSec) {
-        aw.phase = 1;
+      // Turn toward a point a little ahead on the route, and go as fast as that allows.
+      const segment = samplePolyline(aw.points, aw.cum, aw.travelled, aw.root.position);
+      const ahead = aw.travelled + LOOK_AHEAD;
+      let from = aw.root.position;
+      let to = lookAt;
+      if (ahead < total) {
+        samplePolyline(aw.points, aw.cum, ahead, lookAt);
       } else {
-        aw.phase = 2;
+        // The last leg's own heading, so it never jitters near the end.
+        from = aw.points[segment]!;
+        to = aw.points[segment + 1]!;
       }
+      const wanted = Math.atan2(to.x - from.x, to.z - from.z);
+      facing = steerYaw(facing ?? wanted, wanted, deltaSec);
+
+      const prevPhase = aw.phase;
+      if (!aw.stopping) {
+        aw.pace = stepPace(aw.pace, facing, wanted, deltaSec);
+        aw.travelled += aw.pace * aw.speed * deltaSec;
+        if (aw.travelled >= total - STOP_DISTANCE) aw.stopping = { at: aw.elapsed, from: Math.min(aw.travelled, total) };
+      }
+      aw.phase = aw.stopping ? 2 : aw.elapsed >= aw.startPhaseSec ? 1 : 0;
+      const transitionToWalk = prevPhase === 0 && aw.phase === 1;
+      const transitionToStop = prevPhase !== 2 && aw.phase === 2;
+      if (aw.stopping) {
+        const t = aw.stopPhaseSec > 0 ? Math.min((aw.elapsed - aw.stopping.at) / aw.stopPhaseSec, 1) : 1;
+        aw.travelled = aw.stopping.from + (total - aw.stopping.from) * t;
+      }
+      samplePolyline(aw.points, aw.cum, aw.travelled, aw.root.position);
 
       const char = getCharacter(CHAR_ID);
       if (char) {
@@ -753,23 +795,6 @@ export function createAnimationManager(deps: AnimationManagerDeps) {
         }
       }
 
-      let t: number;
-      let segment = 0;
-      if (aw.phase === 0) {
-        aw.root.position.copy(aw.start);
-        t = 0;
-      } else if (aw.phase === 1) {
-        const walkT = Math.min(
-          (aw.elapsed - aw.startPhaseSec) / aw.walkPhaseSec,
-          1
-        );
-        segment = samplePolyline(aw.points, aw.cum, walkT * aw.cum[aw.cum.length - 1]!, aw.root.position);
-        t = walkT;
-      } else {
-        aw.root.position.copy(aw.end);
-        segment = aw.points.length - 2;
-        t = 1;
-      }
       // With a custom walk area only the target is clamped: the walk may start outside it
       // (a character picked while still walking in) and must not snap inside.
       if (!deps.clampWalkTarget) {
@@ -777,29 +802,15 @@ export function createAnimationManager(deps: AnimationManagerDeps) {
         if (bounds) clampToTrapezoid(aw.root.position, bounds);
       }
 
-      if (char && facing != null) {
-        // Steer smoothly toward the walk direction (handles small angles the turn skipped).
-        // Use the current leg's full heading, not position→end, so it never jitters near the end.
-        const legStart = aw.points[segment]!;
-        const legEnd = aw.points[segment + 1]!;
-        const dx = legEnd.x - legStart.x;
-        const dz = legEnd.z - legStart.z;
-        if (dx * dx + dz * dz > 1e-6) {
-          const walkTargetYaw = Math.atan2(dx, dz);
-          const k = 1 - Math.exp(-WALK_STEER_RATE * deltaSec);
-          facing = lerpAngleRad(facing, walkTargetYaw, k);
-        }
-      }
-
       logger.trace('position', 'Walk tick', {
         phase: aw.phase,
-        t,
+        travelled: aw.travelled,
         x: aw.root.position.x,
         y: aw.root.position.y,
         z: aw.root.position.z
       });
 
-      if (aw.elapsed >= aw.totalSec) {
+      if (aw.stopping && aw.elapsed >= aw.stopping.at + aw.stopPhaseSec) {
         aw.root.position.copy(aw.end);
         const { resolve } = aw;
         activeWalk = null;
@@ -862,7 +873,7 @@ export function createAnimationManager(deps: AnimationManagerDeps) {
 
     const aw = activeWalk
       ? {
-          t: activeWalk.totalSec > 0 ? activeWalk.elapsed / activeWalk.totalSec : 1,
+          t: activeWalk.travelled / activeWalk.cum[activeWalk.cum.length - 1]!,
           phase: activeWalk.phase,
           start: [activeWalk.start.x, activeWalk.start.y, activeWalk.start.z] as [number, number, number],
           end: [activeWalk.end.x, activeWalk.end.y, activeWalk.end.z] as [number, number, number],
@@ -899,6 +910,7 @@ export function createAnimationManager(deps: AnimationManagerDeps) {
   return {
     playSequence,
     walkTo,
+    walkNow,
     turnTo,
     getFacing,
     setFacing,

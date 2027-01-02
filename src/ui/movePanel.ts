@@ -1,12 +1,10 @@
 /**
- * Home-view panels for playing with the character:
- * - Move: D-pad / arrow keys / WASD to walk, plus Recent (last 3 moves played).
- * - All moves: every animation as an emoji tile, alphabetical.
- * Stacked in the top-left corner (Move, then All moves), like the editor's left column.
+ * Home-view panel for playing with the selected character, in the top-left corner: the last 3 moves
+ * played, then every move as an emoji tile, alphabetical. Walking is a right-click on the ground
+ * (controllers/selectionController.ts).
  * Built-in combos (sequences) are hidden for now (SHOW_COMBOS). "My combos" lists sequences saved
  * from the dance studio (`#/studio`) and replays them through the animation manager.
  */
-import * as THREE from 'three';
 import type { SequenceStep } from '../animation';
 import { APP_EVENTS, publish } from '../events/appEvents';
 import { MOVEMENT_CLIPS, moveEmoji, moveLabel } from './moveInfo';
@@ -17,19 +15,13 @@ type AnimationEntry = { key: string; label: string };
 
 export type MovePanelDeps = {
   getRoute: () => string;
-  getCamera: () => THREE.Camera | null;
-  /** World position of the character's root (null before it loads). */
-  getCharacterPosition: () => THREE.Vector3 | null;
   getAnimationManager: () => {
-    walkTo: (target: THREE.Vector3, speed?: number) => Promise<void>;
     playSequence: (steps: SequenceStep[]) => void;
     stop: () => void;
     setLastActivity: () => void;
   } | null;
   /** Tell the idle AI the user is in control (so it stops wandering). */
   onUserControl: () => void;
-  /** False while no character is selected: the panels are hidden and keys pan the camera instead. */
-  canControl?: () => boolean;
   /** Sequences saved from the dance studio, shown as "My combos". */
   savedSequences?: {
     list: () => readonly SavedSequence[];
@@ -37,9 +29,6 @@ export type MovePanelDeps = {
   };
 };
 
-/** How far one D-pad press walks, in world units. */
-const STEP_DISTANCE = 1.6;
-const COLLAPSED_KEY = 'movePanel.collapsed';
 const MOVES_COLLAPSED_KEY = 'movesPanel.collapsed';
 /** Combos (sequences) are hidden until the record/save-moves feature replaces them. */
 const SHOW_COMBOS = false;
@@ -68,13 +57,6 @@ const COMBO_EMOJI: Record<string, string> = {
 const HIDDEN_MOVES = MOVEMENT_CLIPS;
 
 type Tile = { id: string; emoji: string; label: string; run: (btn: HTMLElement) => void };
-
-const ARROW_SVG = (rotateDeg: number) =>
-  `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" style="transform:rotate(${rotateDeg}deg)"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const HOME_SVG =
-  '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/></svg>';
-
-type Dir = 'up' | 'down' | 'left' | 'right';
 
 function readCollapsed(key: string): boolean {
   try {
@@ -139,28 +121,7 @@ export function createMovePanel(deps: MovePanelDeps) {
   const row = document.createElement('div');
   row.className = 'move-panels';
   (document.getElementById('app-lower-left-panels')?.parentElement ?? document.body).appendChild(row);
-  const { body } = makePanel(row, 'move-panel', 'Move', 'Move the character', COLLAPSED_KEY);
-  const { body: movesBody } = makePanel(row, 'moves-panel', 'All moves', 'All moves', MOVES_COLLAPSED_KEY, 'move-panel--moves');
-
-  // --- D-pad ---
-  const pad = document.createElement('div');
-  pad.className = 'move-dpad';
-  const dirButtons: Record<Dir, HTMLButtonElement> = {
-    up: button('move-dpad-btn move-dpad-up', ARROW_SVG(0), 'Walk away (↑ / W)'),
-    left: button('move-dpad-btn move-dpad-left', ARROW_SVG(-90), 'Walk left (← / A)'),
-    right: button('move-dpad-btn move-dpad-right', ARROW_SVG(90), 'Walk right (→ / D)'),
-    down: button('move-dpad-btn move-dpad-down', ARROW_SVG(180), 'Walk toward you (↓ / S)'),
-  };
-  const homeBtn = button('move-dpad-btn move-dpad-home', HOME_SVG, 'Back to the middle');
-  (Object.keys(dirButtons) as Dir[]).forEach((d) => {
-    dirButtons[d].addEventListener('click', () => walk(d));
-    pad.appendChild(dirButtons[d]);
-  });
-  homeBtn.addEventListener('click', () => walkHome());
-  pad.appendChild(homeBtn);
-  const padHint = document.createElement('p');
-  padHint.className = 'move-hint';
-  padHint.textContent = 'Arrow keys or WASD work too';
+  const { body } = makePanel(row, 'moves-panel', 'Moves', 'Moves', MOVES_COLLAPSED_KEY, 'move-panel--moves');
 
   // --- Recent: last moves played, newest first, tap to play again ---
   const recentTitle = document.createElement('h3');
@@ -168,13 +129,11 @@ export function createMovePanel(deps: MovePanelDeps) {
   recentTitle.textContent = 'Recent';
   const recentGrid = document.createElement('div');
   recentGrid.className = 'move-grid';
-  const recentEmpty = document.createElement('p');
-  recentEmpty.className = 'move-hint move-recent-empty';
-  recentEmpty.textContent = 'Moves you play show up here';
 
-  body.append(pad, padHint, recentTitle, recentGrid, recentEmpty);
-
-  // --- Right panel: All moves (alphabetical), then Combos (hidden for now) ---
+  // --- All moves (alphabetical), then Combos (hidden for now) ---
+  const allTitle = document.createElement('h3');
+  allTitle.className = 'move-section-title';
+  allTitle.textContent = 'All moves';
   const movesGrid = document.createElement('div');
   movesGrid.className = 'move-grid';
   const combosTitle = document.createElement('h3');
@@ -188,7 +147,7 @@ export function createMovePanel(deps: MovePanelDeps) {
   const myCombosGrid = document.createElement('div');
   myCombosGrid.className = 'move-grid';
   myCombosGrid.id = 'move-my-combos';
-  movesBody.append(myCombosTitle, myCombosGrid, movesGrid, combosTitle, combosGrid);
+  body.append(recentTitle, recentGrid, myCombosTitle, myCombosGrid, allTitle, movesGrid, combosTitle, combosGrid);
 
   // --- Actions ---
   function takeControl() {
@@ -197,31 +156,6 @@ export function createMovePanel(deps: MovePanelDeps) {
     mgr?.stop();
     mgr?.setLastActivity();
     return mgr;
-  }
-
-  function walk(dir: Dir) {
-    if (deps.getRoute() !== 'viewer') return;
-    const camera = deps.getCamera();
-    const from = deps.getCharacterPosition();
-    if (!camera || !from) return;
-    // Screen-relative: "up" walks away from the camera, "right" walks screen-right.
-    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-    forward.y = 0;
-    if (forward.lengthSq() < 1e-6) return;
-    forward.normalize();
-    const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
-    const step =
-      dir === 'up' ? forward : dir === 'down' ? forward.clone().negate() : dir === 'right' ? right : right.clone().negate();
-    const target = from.clone().addScaledVector(step, STEP_DISTANCE);
-    target.y = 0;
-    flash(dirButtons[dir]);
-    void takeControl()?.walkTo(target, 1);
-  }
-
-  function walkHome() {
-    if (deps.getRoute() !== 'viewer') return;
-    flash(homeBtn);
-    void takeControl()?.walkTo(new THREE.Vector3(0, 0, 0), 1);
   }
 
   function play(key: string, btn?: HTMLElement) {
@@ -245,25 +179,6 @@ export function createMovePanel(deps: MovePanelDeps) {
     el.classList.add('pressed');
     window.setTimeout(() => el.classList.remove('pressed'), 450);
   }
-
-  // Keyboard: arrows / WASD on the home view, unless typing or a dialog is open.
-  const KEY_DIRS: Record<string, Dir> = {
-    ArrowUp: 'up', KeyW: 'up',
-    ArrowDown: 'down', KeyS: 'down',
-    ArrowLeft: 'left', KeyA: 'left',
-    ArrowRight: 'right', KeyD: 'right',
-  };
-  document.addEventListener('keydown', (e) => {
-    if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
-    const dir = KEY_DIRS[e.code];
-    if (!dir || deps.getRoute() !== 'viewer') return;
-    if (deps.canControl && !deps.canControl()) return;
-    const t = e.target as HTMLElement | null;
-    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-    if (document.querySelector('.about-overlay:not([hidden])')) return;
-    e.preventDefault();
-    walk(dir);
-  });
 
   // --- Tiles and recents ---
   const tiles = new Map<string, Tile>();
@@ -301,11 +216,16 @@ export function createMovePanel(deps: MovePanelDeps) {
     renderRecent();
   }
 
+  /** "All moves" needs its name only below other sections. */
+  function syncAllTitle() {
+    allTitle.hidden = recentGrid.hidden && myCombosGrid.hidden;
+  }
+
   function renderRecent() {
     const shown = recent.map((id) => tiles.get(id)).filter((t): t is Tile => !!t).slice(0, RECENT_MAX);
     recentGrid.replaceChildren(...shown.map(tileButton));
-    recentEmpty.hidden = shown.length > 0;
-    recentGrid.hidden = shown.length === 0;
+    recentTitle.hidden = recentGrid.hidden = shown.length === 0;
+    syncAllTitle();
   }
 
   /** Build the tiles once animations and sequences are known. */
@@ -358,6 +278,7 @@ export function createMovePanel(deps: MovePanelDeps) {
     for (const t of mine) tiles.set(t.id, t);
     myCombosGrid.replaceChildren(...mine.map(tileButton));
     myCombosTitle.hidden = myCombosGrid.hidden = mine.length === 0;
+    syncAllTitle();
   }
   renderMyCombos();
   deps.savedSequences?.subscribe(() => {

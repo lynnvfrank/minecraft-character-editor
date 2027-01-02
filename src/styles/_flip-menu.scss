@@ -1,0 +1,144 @@
+// A button that flips up a list to choose from (src/ui/flipUpMenu.ts): the mode menu, bottom left on
+// every screen, and the world picker (_world.scss).
+
+.flip-menu {
+  position: relative;
+}
+
+.flip-menu-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid rgba(var(--fg-rgb), 0.4);
+  border-radius: 6px;
+  background: linear-gradient(135deg, rgba(72, 219, 251, 0.5), rgba(0, 210, 211, 0.5), rgba(84, 160, 255, 0.5), rgba(72, 219, 251, 0.5));
+  background-size: 200% 200%;
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+
+  svg {
+    flex: 0 0 auto;
+  }
+
+  &:hover:not(:disabled),
+  &[aria-expanded='true'] {
+    filter: brightness(1.08);
+    box-shadow: 0 0 12px rgba(84, 160, 255, 0.5);
+  }
+
+  &:disabled {
+    opacity: 0.68;
+    cursor: wait;
+  }
+}
+
+.flip-menu-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flip-menu-caret {
+  flex: 0 0 auto;
+  width: 0.45rem;
+  height: 0.45rem;
+  margin: 0.25rem 0 0 0.25rem;
+  border: solid currentColor;
+  border-width: 2px 0 0 2px;
+  transform: rotate(45deg);
+  transition: transform 0.15s ease, margin 0.15s ease;
+
+  [aria-expanded='true'] > & {
+    margin-top: -0.25rem;
+    transform: rotate(225deg);
+  }
+}
+
+.flip-menu-list {
+  position: absolute;
+  bottom: calc(100% + 0.4rem);
+  left: 0;
+  right: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.4rem;
+  background: rgb(var(--panel-rgb));
+  border: 1px solid rgba(var(--fg-rgb), 0.2);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(var(--shadow-rgb), 0.5);
+  transform-origin: bottom;
+  animation: flip-menu-open 0.16s ease-out;
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+@keyframes flip-menu-open {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem) scaleY(0.9);
+  }
+}
+
+.flip-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+
+  svg {
+    flex: 0 0 auto;
+  }
+
+  &:hover,
+  &:focus-visible {
+    background: rgba(var(--fg-rgb), 0.1);
+    outline: none;
+  }
+
+  &:focus-visible {
+    border-color: rgba(96, 165, 250, 0.9);
+  }
+
+  &[aria-checked='true'] {
+    background: rgba(59, 130, 246, 0.18);
+  }
+}
+
+.flip-menu-item-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.flip-menu-item-label {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.flip-menu-item-hint {
+  font-size: 0.74rem;
+  color: rgba(var(--fg-rgb), 0.7);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flip-menu-list {
+    animation: none;
+  }
+}

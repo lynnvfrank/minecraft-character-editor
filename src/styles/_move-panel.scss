@@ -1,9 +1,9 @@
 // Move panel: home view only (see src/ui/movePanel.ts).
 // Uses the same chrome as the editor panels (Wardrobe, Arms, Outfits): 0.92 panel fill, 1px border,
-// 8px radius, small bold title, quiet buttons. Docked top-left above the Design button, like the editor's
+// 8px radius, small bold title, quiet buttons. Docked top-left above the mode menu, like the editor's
 // left control column, and slides in/out from the left edge with the same keyframes.
 
-// Move on top, All moves underneath, in the top-left corner above the Design button.
+// In the top-left corner above the mode menu.
 .move-panels {
   position: absolute;
   top: 0.75rem;
@@ -13,8 +13,8 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 0.5rem;
-  // Leave room below for the Design and Studio buttons in the bottom-left corner.
-  max-height: calc(100% - 0.75rem - 140px);
+  // Leave room below for the mode menu in the bottom-left corner.
+  max-height: calc(100% - 0.75rem - 84px);
 }
 
 body:not([data-route='viewer']) .move-panels {
@@ -22,7 +22,7 @@ body:not([data-route='viewer']) .move-panels {
 }
 
 .move-panel {
-  // Same width as the Design button below, so the left column lines up.
+  // Same width as the mode menu below, so the left column lines up.
   width: 250px;
   flex: 0 0 auto;
   max-height: 100%;
@@ -51,7 +51,7 @@ body:not([data-route='viewer']) .move-panels {
   }
 }
 
-// All moves takes the remaining height and scrolls.
+// Takes the remaining height and scrolls.
 .move-panel--moves {
   flex: 0 1 auto;
   min-height: 0;
@@ -127,45 +127,6 @@ body[data-home-exiting='1'] .move-panel {
   }
 }
 
-// --- D-pad -----------------------------------------------------------------
-.move-dpad {
-  display: grid;
-  grid-template-columns: repeat(3, 34px);
-  grid-template-rows: repeat(3, 34px);
-  gap: 4px;
-  justify-content: center;
-  width: max-content;
-  margin: 0.15rem auto 0;
-  // Round pad behind the arrows.
-  padding: 6px;
-  border-radius: 50%;
-  background: rgba(var(--fg-rgb), 0.06);
-}
-
-.move-dpad-btn {
-  @extend %move-btn;
-  display: grid;
-  place-items: center;
-
-  &:active,
-  &.pressed {
-    transform: scale(0.94);
-  }
-}
-
-.move-dpad-up { grid-area: 1 / 2; }
-.move-dpad-left { grid-area: 2 / 1; }
-.move-dpad-home { grid-area: 2 / 2; opacity: 0.75; }
-.move-dpad-right { grid-area: 2 / 3; }
-.move-dpad-down { grid-area: 3 / 2; }
-
-.move-hint {
-  margin: 0.35rem 0 0;
-  text-align: center;
-  font-size: 0.7rem;
-  color: rgba(var(--fg-rgb), 0.55);
-}
-
 .move-section-title {
   margin: 0.5rem 0 0.3rem;
   font-size: 0.8rem;
@@ -220,10 +181,3 @@ body[data-home-exiting='1'] .move-panel {
   40% { transform: scale(1.3) rotate(-12deg); }
   100% { transform: scale(1) rotate(0); }
 }
-
-.move-recent-empty {
-  text-align: left;
-  margin: 0;
-}
-
-

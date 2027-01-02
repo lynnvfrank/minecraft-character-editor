@@ -1,24 +1,9 @@
 // Dance studio (#/studio, see src/ui/studioPanel.ts). Same panel chrome as the Move panel and the
 // editor panels: 0.92 fill, 1px border, 8px radius. Docked on the right; the stage stays visible.
 
-// Second button under Design in the home view's lower-left panel.
-.creator-home-panel .creator-home-btn + .creator-home-btn {
-  margin-top: 0.4rem;
-}
-
-// In the studio the same lower-left panel holds just Home.
 body[data-route='studio'] .app-lower-left-panels {
   display: block;
 }
-body:not([data-route='studio']) #exit-studio-btn,
-body[data-route='studio'] #enter-creator-btn,
-body[data-route='studio'] #enter-studio-btn {
-  display: none;
-}
-.creator-home-panel #exit-studio-btn {
-  margin-top: 0;
-}
-
 // The left panel puts a dance together, above Home; the timeline runs along the bottom beside it;
 // the right panel has the details and ends above the timeline.
 body {
