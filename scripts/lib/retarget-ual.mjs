@@ -1,7 +1,7 @@
 /**
  * Retargets Quaternius' Universal Animation Library (CC0) onto the Running boy rig.
  *
- * Source: assets-src/animations/quaternius/UAL1_Standard.glb (UE-mannequin bone names, Y-up, metres,
+ * Source: assets-src/animations/quaternius/UAL1_Standard.glb and UAL2_Standard.glb (UE-mannequin bone names, Y-up, metres,
  *         root motion disabled) plus clips.json, which picks the clips we ship and names them.
  * Target: the Running boy skeleton in public/models/RunningboyRig.fbx (Mixamo-style tracks:
  *         BonesCharacter.position + one quaternion track per bone). The slim rig shares the skeleton.
@@ -212,8 +212,9 @@ function targetReference(rigGroup) {
 // ---------------------------------------------------------------------------
 
 /**
- * @param {string} glbPath  UAL1_Standard.glb
- * @param {{ source: string, key: string, label: string }[]} picks  clips to export
+ * @param {string} glbPath  UAL1_Standard.glb or UAL2_Standard.glb
+ * @param {{ source: string | (string | { clip: string, seconds: number })[], key: string, label: string }[]} picks
+ *   clips to export; a list of sources is played one after another as a single clip
  * @param {THREE.Object3D} rigGroup  loaded RunningboyRig.fbx
  * @returns {THREE.AnimationClip[]}
  */
@@ -243,9 +244,14 @@ export function retargetUalClips(glbPath, picks, rigGroup) {
 
   const clips = [];
   for (const pick of picks) {
-    const anim = src.clips.get(pick.source);
-    if (!anim) throw new Error(`UAL file has no clip "${pick.source}"`);
-    const { channels, duration } = clipChannels(glb, anim);
+    const parts = [pick.source].flat().map((part) => {
+      const { clip: name, seconds = Infinity } = typeof part === 'string' ? { clip: part } : part;
+      const anim = src.clips.get(name);
+      if (!anim) throw new Error(`UAL file has no clip "${name}"`);
+      const { channels, duration } = clipChannels(glb, anim);
+      return { channels, duration: Math.min(duration, seconds) };
+    });
+    const duration = parts.reduce((sum, p) => sum + p.duration, 0);
     const frames = Math.max(2, Math.round(duration * FPS) + 1);
     const times = new Float32Array(frames);
     const pos = new Float32Array(frames * 3);
@@ -254,7 +260,10 @@ export function retargetUalClips(glbPath, picks, rigGroup) {
     for (let f = 0; f < frames; f++) {
       const t = Math.min(duration, f / FPS);
       times[f] = t;
-      const world = sourcePose(src, channels, t);
+      let part = 0;
+      let partTime = t;
+      while (part < parts.length - 1 && partTime >= parts[part].duration) partTime -= parts[part++].duration;
+      const world = sourcePose(src, parts[part].channels, partTime);
       const tWorld = { Bone011: null };
       for (const [tName, sName] of BONE_MAP) {
         const sq = worldQuat(world[src.byName.get(sName).index]);
