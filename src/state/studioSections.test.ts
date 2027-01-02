@@ -11,7 +11,7 @@ describe('studioSectionsStore', () => {
   test('starts with the defaults, with or without storage', () => {
     for (const store of [createStudioSectionsStore(memoryStorage()), createStudioSectionsStore(null)]) {
       assert.equal(store.isOpen('clips'), true);
-      assert.equal(store.isOpen('capture'), false);
+      assert.equal(store.isOpen('saved'), false);
     }
   });
 
@@ -20,10 +20,10 @@ describe('studioSectionsStore', () => {
     const store = createStudioSectionsStore(storage);
     let calls = 0;
     store.subscribe(() => calls++);
-    store.toggle('dancers');
+    store.toggle('saved');
     store.toggle('clips');
     assert.equal(calls, 2);
-    assert.equal(store.isOpen('dancers'), true);
+    assert.equal(store.isOpen('saved'), true);
     assert.equal(store.isOpen('clips'), false);
     const again = createStudioSectionsStore(storage);
     assert.deepEqual(again.get(), store.get());
@@ -49,7 +49,7 @@ describe('studioSectionsStore', () => {
         throw new Error('blocked');
       },
     });
-    store.toggle('backdrop');
-    assert.equal(store.isOpen('backdrop'), true);
+    store.toggle('saved');
+    assert.equal(store.isOpen('saved'), true);
   });
 });

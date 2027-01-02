@@ -6,7 +6,7 @@
  * section and mounts it at its place in the panel. It only edits the settings store; the dancers themselves are
  * controllers/studioDancersController.ts.
  */
-import { DANCE_OFFSETS_SEC, FORMATIONS, MAX_BACKUP_DANCERS, type Formation } from '../domain/groupDance';
+import { DANCE_OFFSETS_SEC, FORMATIONS, MAX_BACKUP_DANCERS, type Formation, type GroupDanceSettings } from '../domain/groupDance';
 import type { GroupDanceStore } from '../state/groupDanceStore';
 import { createCollapsibleSection, mountStudioSection } from './collapsibleSection';
 
@@ -107,9 +107,28 @@ export function createStudioDancersPanel(deps: StudioDancersPanelDeps) {
     (offsetSec) => store.set({ offsetSec })
   );
 
+  /** When they come on or leave, in seconds; empty means from the start or to the end. */
+  function timeRow(label: string, key: 'enterSec' | 'leaveSec', whenEmpty: string) {
+    const row = el('label', 'studio-row studio-intros-field');
+    const input = el('input', 'studio-input studio-input--num');
+    Object.assign(input, { type: 'number', min: '0', step: '0.25', placeholder: whenEmpty });
+    input.addEventListener('change', () => {
+      store.set({ [key]: input.value === '' ? undefined : Number(input.value) });
+      render();
+    });
+    row.append(el('span', 'studio-dancers-label', label), input, el('span', 'studio-unit', 'seconds'));
+    const show = (s: GroupDanceSettings) => {
+      row.hidden = s.count === 0;
+      if (document.activeElement !== input) input.value = s[key] === undefined ? '' : String(s[key]);
+    };
+    return { row, show };
+  }
+  const enterRow = timeRow('Fade in at', 'enterSec', 'Start');
+  const leaveRow = timeRow('Gone by', 'leaveSec', 'End');
+
   const hint = el('p', 'studio-hint');
   hint.setAttribute('aria-live', 'polite');
-  section.body.append(countRow.row, formationRow.row, offsetRow.row, hint);
+  section.body.append(countRow.row, formationRow.row, offsetRow.row, enterRow.row, leaveRow.row, hint);
   mountStudioSection(deps.mount, root);
 
   function render(): void {
@@ -118,6 +137,8 @@ export function createStudioDancersPanel(deps: StudioDancersPanelDeps) {
     countRow.show(s.count, true);
     formationRow.show(s.formation, group);
     offsetRow.show(s.offsetSec, group);
+    enterRow.show(s);
+    leaveRow.show(s);
     hint.textContent = !group
       ? 'Bring friends on stage to dance along.'
       : s.offsetSec > 0
@@ -128,5 +149,5 @@ export function createStudioDancersPanel(deps: StudioDancersPanelDeps) {
   store.subscribe(render);
   render();
 
-  return { render };
+  return { render, body: section.body };
 }

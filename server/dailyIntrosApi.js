@@ -3,6 +3,8 @@
  * GET  /api/daily-intros                  → { intros, outfits, fromFiles }
  * GET  /api/daily-intros/skins/NAME.png   → a skin from the Daily Dress wardrobe or an opened file
  * POST /api/daily-intros                  (one intro as JSON) → saved in scripts/daily-intro-routines.json
+ *                                         with an outfit it takes that outfit's place, without one it is shared
+ * POST /api/daily-intros/delete           ({ id }) → takes a saved intro out
  * POST /api/daily-intros/record           ({ outfit }) → records that outfit's clip for the game
  * POST /api/daily-intros/export           (an intro with skinPath, armModel, outfitLabel) → an .intro file,
  *                                         or an animated PNG with `"as": "apng"`
@@ -60,42 +62,54 @@ const isCameraKey = (k) =>
   k && num(k.t, 0, 600) && optional(k.yaw, -3600, 3600) && optional(k.zoom, 0.1, 10) && optional(k.lookY, -10, 10) && optional(k.height, -20, 20);
 
 const isDancers = (d) =>
-  d && [1, 2].includes(d.count) && FORMATIONS.includes(d.formation) && num(d.offsetSec, 0, 0.5) && d.skins?.length === d.count &&
+  d && [1, 2].includes(d.count) && FORMATIONS.includes(d.formation) && num(d.offsetSec, 0, 0.5) && optional(d.enterSec, 0, 600) && optional(d.leaveSec, 0, 600) && d.skins?.length === d.count &&
   list(d.skins, 2, (s) => SKIN_PATH.test(s));
+
+const isKey = (v) => typeof v === 'string' && /^[a-z0-9-]{1,32}$/.test(v);
+const isMusic = (m) => m && isKey(m.groove) && num(m.bpm, 20, 300) && optional(m.bounce, 0, 1);
+const isBackdrop = (b) =>
+  b && isKey(b.id) && (b.color === undefined || /^#[0-9a-f]{6}$/i.test(b.color)) && (b.floor === undefined || typeof b.floor === 'boolean');
 
 /** Only the known fields of a valid intro, or null. */
 function cleanIntro(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  const { id, label, outfit, steps, camera, dancers } = raw;
+  const { id, label, outfit, steps, camera, dancers, music, backdrop } = raw;
   if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(id)) return null;
   if (typeof label !== 'string' || !label.trim() || label.length > 80) return null;
-  if (typeof outfit !== 'string' || !NAME.test(outfit)) return null;
+  if (outfit !== undefined && (typeof outfit !== 'string' || !NAME.test(outfit))) return null;
   if (!list(steps, 40, isStep) || !steps.some((s) => s.type !== 'pause')) return null;
   if (camera !== undefined && !list(camera, 60, isCameraKey)) return null;
   if (dancers !== undefined && !isDancers(dancers)) return null;
+  if (music !== undefined && !isMusic(music)) return null;
+  if (backdrop !== undefined && !isBackdrop(backdrop)) return null;
   const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
   return {
     id,
     label: label.trim(),
-    outfit,
+    ...(outfit ? { outfit } : {}),
     steps: steps.map((s) =>
       s.type === 'blend'
         ? { type: 'blend', layers: s.layers.map((l) => pick(l, ['name', 'weight', 'timeScale', 'at'])), duration: s.duration }
         : pick(s, ['type', 'name', 'duration'])
     ),
     ...(camera?.length ? { camera: camera.map((k) => pick(k, ['t', 'yaw', 'zoom', 'lookY', 'height'])) } : {}),
-    ...(dancers ? { dancers: pick(dancers, ['count', 'formation', 'offsetSec', 'skins']) } : {}),
+    ...(dancers ? { dancers: pick(dancers, ['count', 'formation', 'offsetSec', 'enterSec', 'leaveSec', 'skins']) } : {}),
+    ...(music ? { music: pick(music, ['groove', 'bpm', 'bounce']) } : {}),
+    ...(backdrop ? { backdrop: pick(backdrop, ['id', 'color', 'floor']) } : {}),
   };
 }
 
-/** The intro takes its outfit's place in the list; a new one goes before the shared routines. */
+/**
+ * An outfit's intro takes that outfit's place in the list, or goes before the shared ones when it is
+ * new. A shared intro (no outfit) replaces the shared one with its id, or goes last.
+ */
 function upsertIntro(routines, intro) {
-  const at = routines.findIndex((r) => r.outfit === intro.outfit);
+  const at = routines.findIndex((r) => (intro.outfit ? r.outfit === intro.outfit : !r.outfit && r.id === intro.id));
   if (at >= 0) return routines.map((r, i) => (i === at ? { ...intro, id: r.id } : r));
   const ids = new Set(routines.map((r) => r.id));
   let id = intro.id;
   for (let n = 2; ids.has(id); n++) id = `${intro.id}-${n}`;
-  const shared = routines.findIndex((r) => !r.outfit);
+  const shared = intro.outfit ? routines.findIndex((r) => !r.outfit) : -1;
   const end = shared < 0 ? routines.length : shared;
   return [...routines.slice(0, end), { ...intro, id }, ...routines.slice(end)];
 }
@@ -183,19 +197,19 @@ function createDailyIntrosHandler(root, { paths = defaultPaths, record = runReco
   /** Record an intro as it stands in the studio, saved or not, into an .intro file. */
   async function exportFile(body) {
     const outfit = SKIN_PATH.test(body.skinPath) ? path.basename(body.skinPath, '.png') : '';
-    const intro = cleanIntro({ ...body, id: 'export', outfit });
+    const intro = outfit && cleanIntro({ ...body, id: 'export', outfit });
     const label = typeof body.outfitLabel === 'string' ? body.outfitLabel.trim().slice(0, 80) : '';
     if (!intro || !label) throw new Refusal(400, 'Not a valid intro');
     const files = [body.skinPath, ...(intro.dancers?.skins ?? [])].map(skins.fileOf);
     if (files.includes(null)) throw new Refusal(404, 'One of the skins is missing');
     const [skinFile, ...dancerFiles] = files;
     const armModel = body.armModel === 'classic' ? 'classic' : 'slim';
-    const { steps, camera = [], dancers } = intro;
+    const { steps, camera = [], dancers, music, backdrop } = intro;
     const work = fs.mkdtempSync(path.join(os.tmpdir(), 'intro-export-'));
     try {
       const out = path.join(work, 'clip.intro');
       const job = path.join(work, 'job.json');
-      const source = { type: SOURCE_TYPE, name: intro.label, armModel, steps, camera, ...(dancers ? { dancers } : {}) };
+      const source = { type: SOURCE_TYPE, name: intro.label, armModel, steps, camera, ...(dancers ? { dancers } : {}), ...(music ? { music } : {}), ...(backdrop ? { backdrop } : {}) };
       fs.writeFileSync(job, JSON.stringify({ out, label, armModel, skinFile, dancerFiles, source }));
       await recordAlone(['--job', job]);
       return fs.readFileSync(out);
@@ -214,6 +228,8 @@ function createDailyIntrosHandler(root, { paths = defaultPaths, record = runReco
       steps: source.steps,
       camera: source.camera,
       ...(source.dancers ? { dancers: { ...source.dancers, skins: placeholders } } : {}),
+      music: source.music,
+      backdrop: source.backdrop,
     });
     if (!intro || !skin || ![skin, ...dancers].every(isSkin)) throw new Refusal(400, 'Something in this intro file is missing or broken');
     const armModel = source.armModel === 'classic' ? 'classic' : 'slim';
@@ -281,9 +297,19 @@ function createDailyIntrosHandler(root, { paths = defaultPaths, record = runReco
     if (route === '') {
       const intro = cleanIntro(body);
       if (!intro) return reply(res, 400, { error: 'Not a valid intro' });
-      const next = upsertIntro(readRoutines(), intro);
+      const before = readRoutines();
+      const next = upsertIntro(before, intro);
       fs.writeFileSync(routinesFile, formatRoutines(next));
-      return reply(res, 200, { intro: next.find((r) => r.outfit === intro.outfit) });
+      return reply(res, 200, { intro: next.find((r, i) => r !== before[i]) });
+    }
+    if (route === '/delete') {
+      const before = readRoutines();
+      const gone = before.find((r) => r.id === body.id);
+      if (!gone) return reply(res, 404, { error: 'No such intro' });
+      const next = before.filter((r) => r !== gone);
+      if (!next.some((r) => !r.outfit)) return reply(res, 409, { error: 'Keep at least one intro for any outfit: new outfits use those' });
+      fs.writeFileSync(routinesFile, formatRoutines(next));
+      return reply(res, 200, { ok: true });
     }
     if (route === '/record') {
       if (!paths.readWardrobe().some((s) => s.name === body.outfit)) return reply(res, 404, { error: 'That skin is not in Daily Dress yet' });

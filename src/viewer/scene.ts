@@ -176,7 +176,10 @@ let villageLook = false;
 let villageClose = 0;
 let plainLight = false;
 
-/** Use the village look (with the 'shader' preset; the others keep their own mood). */
+/**
+ * Use the village look (with the 'shader' preset; the others keep their own mood). A stage backdrop
+ * turns it off: its colors, a green screen above all, have to come out exactly as picked.
+ */
 export function setVillageLook(on: boolean, close = 0): void {
   if (on === villageLook && close === villageClose) return;
   villageLook = on;
@@ -203,7 +206,7 @@ function villageLights(): LightValues {
 }
 
 export function isVillageLookOn(): boolean {
-  return villageLook && !plainLight && currentPreset === 'shader';
+  return villageLook && !plainLight && !stageBackdrop && currentPreset === 'shader';
 }
 
 let rig: LightRig | null = null;

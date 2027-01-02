@@ -8,9 +8,11 @@ import { createSubscribable, type Unsubscribe } from '../lib/subscribable';
 import { createUndoHistory } from '../lib/undoHistory';
 import { nearestBeatLength } from '../lib/beatClock';
 import { MAX_STEP_SEC, MIN_STEP_SEC, removeStep, setStepDuration, stepStart, totalDuration, type RoutineStep } from '../animation/studioRoutine';
-import { moveStepTo, snapTime, splitStep, splittableStep, stepEdges } from '../animation/studioTimeline';
-import { DANCE_OFFSETS_SEC, type GroupDanceSettings } from '../domain/groupDance';
-import type { IntroCameraKey } from '../domain/dailyIntro';
+import { mixSteps, moveStepTo, snapTime, splitStep, splittableStep, stepEdges } from '../animation/studioTimeline';
+import { MIN_DANCER_STAY_SEC, WHOLE_DANCE, type GroupDanceSettings } from '../domain/groupDance';
+import type { StudioFocus } from '../lib/studioSections';
+import type { Shot } from '../animation/introCamera';
+import type { IntroCameraKey, IntroScenery } from '../domain/dailyIntro';
 import type { RoutinePlayOptions } from './studioController';
 
 export type StudioTimelineDeps = {
@@ -29,6 +31,7 @@ export type StudioTimelineDeps = {
     pick: (index: number) => void;
     subscribe: (listener: () => void) => Unsubscribe;
     onSelect: (listener: () => void) => Unsubscribe;
+    deselect: () => void;
   };
   dancers: {
     get: () => GroupDanceSettings;
@@ -41,10 +44,20 @@ export type StudioTimelineDeps = {
     subscribe: (listener: () => void) => Unsubscribe;
     playbackCamera: () => RoutinePlayOptions['camera'];
     lookAtShot: (index: number) => void;
-    addShot: (at: number) => void;
+    addShot: (at: number, shot?: Shot) => void;
     setShotFromView: (index: number) => void;
     setShotsAndCast: (next: { camera: readonly IntroCameraKey[]; cast: readonly (string | null)[] }) => void;
   } | null;
+  /** The studio's music; on the timeline it plays along with the dance. */
+  music: {
+    isOn: () => boolean;
+    setOn: (on: boolean) => void;
+    start: () => void;
+    stop: () => void;
+    subscribe: (listener: () => void) => Unsubscribe;
+  };
+  /** The music and backdrop, for undo. */
+  scenery: { get: () => IntroScenery; set: (scenery: IntroScenery) => void; subscribe: (listener: () => void) => Unsubscribe };
   /** Tempo step lengths follow, or null while Snap to beat is off. */
   snapBpm: () => number | null;
 };
@@ -55,6 +68,9 @@ export type StudioTimelineSnapshot = {
   /** Null where there is no intro editor. */
   shots: readonly IntroCameraKey[] | null;
   selectedShot: number | null;
+  /** What the right panel is about. */
+  focus: StudioFocus | null;
+  music: boolean;
   dancers: GroupDanceSettings;
   cast: readonly (string | null)[];
   time: number;
@@ -67,29 +83,37 @@ export type StudioTimelineSnapshot = {
   canRedo: boolean;
 };
 
-type Edited = { steps: readonly RoutineStep[]; camera: readonly IntroCameraKey[]; dancers: GroupDanceSettings; cast: readonly (string | null)[] };
+type Edited = { steps: readonly RoutineStep[]; camera: readonly IntroCameraKey[]; dancers: GroupDanceSettings; cast: readonly (string | null)[]; scenery: IntroScenery };
 
 /** One recorded frame. */
 export const FRAME_SEC = 1 / 16;
+/** Changes to the music or backdrop this close together, as from a slider, are one edit. */
+const SLIDE_MS = 800;
 const AT_END_SEC = 0.02;
 const NO_SHOTS: readonly IntroCameraKey[] = [];
 const NO_CAST: readonly null[] = [];
 
 export function createStudioTimelineController(deps: StudioTimelineDeps) {
-  const { studio, routine, dancers, intros } = deps;
+  const { studio, routine, dancers, intros, music, scenery } = deps;
   const slice = createSubscribable();
   let time = 0;
   let selectedShot: number | null = null;
+  /** A whole track that is chosen, rather than something on one. */
+  let track: Exclude<StudioFocus, 'move'> | null = null;
+  /** The music was started by playing the dance, so it ends with it. */
+  let musicPlays = false;
   /** Set while undo puts things back, so that doesn't count as an edit. */
   let restoring = false;
   /** Set during a drag, which counts as one edit. */
   let gesture: { steps: readonly RoutineStep[]; camera: readonly IntroCameraKey[]; shot: number | null } | null = null;
   let wasBusy = false;
+  /** When the last edit was made, if it was to the music or backdrop. */
+  let sceneryAt = -Infinity;
   let stageSerial = intros?.getSnapshot().stageSerial ?? 0;
 
   function read(): Edited {
     const s = intros?.getSnapshot();
-    return { steps: routine.get(), camera: s?.camera ?? NO_SHOTS, dancers: dancers.get(), cast: s?.cast ?? NO_CAST };
+    return { steps: routine.get(), camera: s?.camera ?? NO_SHOTS, dancers: dancers.get(), cast: s?.cast ?? NO_CAST, scenery: scenery.get() };
   }
   const history = createUndoHistory<Edited>(read());
   const same = (a: Edited, b: Edited) => JSON.stringify(a) === JSON.stringify(b);
@@ -106,7 +130,13 @@ export function createStudioTimelineController(deps: StudioTimelineDeps) {
 
   function commit(): void {
     const now = read();
-    if (!same(now, history.present())) history.push(now);
+    const was = history.present();
+    if (same(now, was)) return;
+    const onlyScenery = same({ ...now, scenery: was.scenery }, was);
+    const at = performance.now();
+    if (onlyScenery && at - sceneryAt < SLIDE_MS) history.replace(now);
+    else history.push(now);
+    sceneryAt = onlyScenery ? at : -Infinity;
   }
 
   function onEdit(): void {
@@ -120,7 +150,7 @@ export function createStudioTimelineController(deps: StudioTimelineDeps) {
       // Another intro is on stage: start over with it.
       stageSerial = s.stageSerial;
       wasBusy = false;
-      selectedShot = null;
+      selectedShot = track = null;
       time = 0;
       history.reset(read());
       if (held()) scrub(0);
@@ -129,6 +159,7 @@ export function createStudioTimelineController(deps: StudioTimelineDeps) {
       history.replace(read());
     } else if (!gesture) commit();
     if (selectedShot !== null && selectedShot >= (s?.camera.length ?? 0)) selectedShot = null;
+    if (track === 'dancers' && dancers.get().count === 0) track = null;
     slice.notify();
   }
   routine.subscribe(() => {
@@ -136,13 +167,27 @@ export function createStudioTimelineController(deps: StudioTimelineDeps) {
     onEdit();
   });
   dancers.subscribe(onEdit);
+  scenery.subscribe(onEdit);
   intros?.subscribe(onEdit);
   routine.onSelect(() => {
-    if (routine.selected() !== null) selectedShot = null;
+    if (routine.selected() !== null) selectedShot = track = null;
     slice.notify();
   });
+  music.subscribe(() => {
+    if (!music.isOn()) {
+      stopMusic();
+      if (track === 'music') track = null;
+    }
+    slice.notify();
+  });
+  function stopMusic(): void {
+    if (!musicPlays) return;
+    musicPlays = false;
+    music.stop();
+  }
   studio.subscribe(() => {
     time = studio.getSnapshot().routineTime ?? time;
+    if (!playing()) stopMusic();
     slice.notify();
   });
 
@@ -157,13 +202,15 @@ export function createStudioTimelineController(deps: StudioTimelineDeps) {
     if (!to || gesture) return;
     restoring = true;
     try {
-      dancers.set(to.dancers);
+      scenery.set(to.scenery); // first: with Snap to beat on, a new tempo stretches the steps
+      dancers.set({ ...WHOLE_DANCE, ...to.dancers });
       routine.set(to.steps, routine.selected());
       intros?.setShotsAndCast({ camera: to.camera, cast: to.cast });
     } finally {
       restoring = false;
     }
     selectedShot = null;
+    sceneryAt = -Infinity;
     history.replace(read());
     slice.notify();
   }
@@ -172,6 +219,7 @@ export function createStudioTimelineController(deps: StudioTimelineDeps) {
     const shot = intros?.getSnapshot().camera[index];
     if (!shot) return;
     selectedShot = index;
+    track = null;
     if (shot.t <= total()) scrub(shot.t);
     intros?.lookAtShot(index); // also when camera shots aren't being played
     slice.notify();
@@ -187,6 +235,8 @@ export function createStudioTimelineController(deps: StudioTimelineDeps) {
         selectedStep: routine.selected(),
         shots: s?.camera ?? null,
         selectedShot,
+        focus: selectedShot !== null ? 'camera' : (track ?? (routine.selected() !== null ? 'move' : null)),
+        music: music.isOn(),
         dancers: dancers.get(),
         cast: s?.cast ?? NO_CAST,
         time: Math.min(time, total()),
@@ -207,6 +257,10 @@ export function createStudioTimelineController(deps: StudioTimelineDeps) {
       }
       const from = time >= total() - AT_END_SEC ? 0 : time;
       studio.playRoutine(routine.get(), null, { from, camera: intros?.playbackCamera(), thenHold: true });
+      if (music.isOn() && playing()) {
+        musicPlays = true;
+        music.start();
+      }
     },
     nudge: (frames: number): void => scrub((Math.round(time / FRAME_SEC) + frames) * FRAME_SEC),
 
@@ -214,12 +268,23 @@ export function createStudioTimelineController(deps: StudioTimelineDeps) {
       if (!routine.get()[index]) return;
       const standing = held() || playing();
       const at = time;
-      selectedShot = null;
+      selectedShot = track = null;
       routine.pick(index); // loads it into the sliders, which takes the stage
       if (standing) studio.holdRoutine(routine.get(), (time = at));
       slice.notify();
     },
     selectShot,
+    selectTrack(next: Exclude<StudioFocus, 'move'>): void {
+      selectedShot = null;
+      track = next;
+      slice.notify();
+    },
+    /** Choose nothing. */
+    clearSelection(): void {
+      selectedShot = track = null;
+      routine.deselect();
+      slice.notify();
+    },
 
     /** Everything until `endGesture` is one edit. */
     beginGesture(shot: number | null = null): void {
@@ -247,6 +312,13 @@ export function createStudioTimelineController(deps: StudioTimelineDeps) {
       const next = moveStepTo(routine.get(), from, to);
       if (next !== routine.get()) routine.set(next, to);
     },
+    /** Drop one step on another: both play at once. */
+    mixStep(from: number, into: number): void {
+      const next = mixSteps(routine.get(), from, into);
+      if (next === routine.get()) return;
+      routine.set(next);
+      routine.pick(from < into ? into - 1 : into);
+    },
     /** Drag the shot the gesture began on to `t`. */
     moveShot(t: number, reach: number): void {
       const moved = gesture?.shot != null ? gesture.camera[gesture.shot] : undefined;
@@ -257,28 +329,46 @@ export function createStudioTimelineController(deps: StudioTimelineDeps) {
       selectedShot = camera.indexOf(next);
       intros.setShotsAndCast({ camera, cast: intros.getSnapshot().cast });
     },
-    /** How far behind the lead the backup dancers are; the nearest delay they can have. */
-    setDelay(sec: number): void {
-      const offsetSec = [...DANCE_OFFSETS_SEC].sort((a, b) => Math.abs(a - sec) - Math.abs(b - sec))[0]!;
-      if (offsetSec !== dancers.get().offsetSec) dancers.set({ offsetSec });
+    /** Drag when the backup dancers come on or leave; at the very ends they are there from the start or to the end. */
+    setDancerTime(edge: 'enterSec' | 'leaveSec', t: number, reach: number): void {
+      const { enterSec = 0, leaveSec = total() } = dancers.get();
+      const at = snapTime(Math.min(Math.max(0, t), total()), stepEdges(routine.get()), reach);
+      if (edge === 'enterSec') dancers.set({ enterSec: Math.max(0, Math.min(at, leaveSec - MIN_DANCER_STAY_SEC)) || undefined });
+      else dancers.set({ leaveSec: at >= total() ? undefined : Math.max(at, enterSec + MIN_DANCER_STAY_SEC) });
     },
 
     split(): void {
       const index = splittableStep(routine.get(), time);
       if (index !== null) routine.set(splitStep(routine.get(), time, studio.clipLength), index + 1);
     },
-    /** Add the view as a shot at the playhead. */
-    addShot(): void {
-      if (!intros || total() <= 0) return;
-      const at = Math.round(time * 1000) / 1000;
-      intros.addShot(at);
-      selectedShot = intros.getSnapshot().camera.findIndex((k) => k.t === at);
-      slice.notify();
+    /** Add a shot, or the view as one, at a time or at the playhead. */
+    addShot(t: number = time, shot?: Shot, reach = 0): void {
+      if (!intros) return;
+      const at = reach > 0 ? snapTime(Math.min(Math.max(0, t), total()), stepEdges(routine.get()), reach) : Math.round(Math.min(t, total()) * 1000) / 1000;
+      intros.addShot(at, shot);
+      selectShot(intros.getSnapshot().camera.findIndex((k) => k.t === at));
+    },
+    /** Move the selected shot to an exact time. */
+    setShotTime(t: number): void {
+      if (selectedShot === null || !Number.isFinite(t)) return slice.notify();
+      this.beginGesture(selectedShot);
+      this.moveShot(t, 0);
+      this.endGesture();
+    },
+    /** Bring backup dancers on at `t`. */
+    addDancers(count: number, t: number, reach: number): void {
+      const at = snapTime(Math.max(0, t), stepEdges(routine.get()), reach);
+      dancers.set({ count, enterSec: at > 0 && at < total() - MIN_DANCER_STAY_SEC ? at : undefined, leaveSec: undefined });
+      this.selectTrack('dancers');
+    },
+    addMusic(): void {
+      music.setOn(true);
+      this.selectTrack('music');
     },
     reframeShot(): void {
       if (selectedShot !== null) intros?.setShotFromView(selectedShot);
     },
-    /** Remove the selected shot, or otherwise the selected step. */
+    /** Remove what is selected. The backdrop and the camera track always stay. */
     removeSelected(): void {
       const step = routine.selected();
       if (selectedShot !== null && intros) {
@@ -286,6 +376,12 @@ export function createStudioTimelineController(deps: StudioTimelineDeps) {
         const without = camera.filter((_, i) => i !== selectedShot);
         selectedShot = null;
         intros.setShotsAndCast({ camera: without, cast });
+      } else if (track) {
+        if (track === 'dancers') dancers.set({ count: 0 });
+        else if (track === 'music') music.setOn(false);
+        else return;
+        track = null;
+        slice.notify();
       } else if (step !== null) routine.set(removeStep(routine.get(), step));
     },
     undo: (): void => restore(gesture ? null : history.undo()),

@@ -19,7 +19,7 @@ describe('beat settings', () => {
   });
   test('validates each field', () => {
     const s = normalizeBeatSettings({ groove: 'chill', bpm: 500, volume: 2, muted: 'yes', snap: true, bounce: -1 });
-    assert.deepEqual(s, { groove: 'chill', bpm: 160, volume: 1, muted: false, snap: true, bounce: 0 });
+    assert.deepEqual(s, { groove: 'chill', bpm: 160, volume: 1, muted: false, onTimeline: false, snap: true, bounce: 0 });
     assert.equal(normalizeBeatSettings({ groove: 'nope' }).groove, DEFAULT_BEAT_SETTINGS.groove);
   });
   test('backup parse needs an object', () => {

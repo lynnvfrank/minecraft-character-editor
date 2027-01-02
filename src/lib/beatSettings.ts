@@ -12,6 +12,8 @@ export type BeatSettings = {
   /** Master volume, 0–1. */
   volume: number;
   muted: boolean;
+  /** The music is on the timeline, so it plays along with the dance. */
+  onTimeline: boolean;
   /** Routine step lengths are entered in beats. */
   snap: boolean;
   /** On-beat bounce of the dancer, 0 (off) to 1. */
@@ -23,6 +25,7 @@ export const DEFAULT_BEAT_SETTINGS: BeatSettings = {
   bpm: DEFAULT_BPM,
   volume: 0.7,
   muted: false,
+  onTimeline: false,
   snap: false,
   bounce: 0,
 };
@@ -38,6 +41,7 @@ export function normalizeBeatSettings(value: unknown, base: BeatSettings = DEFAU
     bpm: clampBpm(v.bpm, base.bpm),
     volume: unit(v.volume, base.volume),
     muted: typeof v.muted === 'boolean' ? v.muted : base.muted,
+    onTimeline: typeof v.onTimeline === 'boolean' ? v.onTimeline : base.onTimeline,
     snap: typeof v.snap === 'boolean' ? v.snap : base.snap,
     bounce: unit(v.bounce, base.bounce),
   };
@@ -65,6 +69,7 @@ export function sameBeatSettings(a: BeatSettings, b: BeatSettings): boolean {
     a.bpm === b.bpm &&
     a.volume === b.volume &&
     a.muted === b.muted &&
+    a.onTimeline === b.onTimeline &&
     a.snap === b.snap &&
     a.bounce === b.bounce
   );

@@ -1,4 +1,5 @@
 /** Timeline math for the dance studio (pure): editing a routine by position, snapping, the ruler. */
+import type { BlendLayerSpec } from '../domain/sequences';
 import { MIN_STEP_SEC, stepStart, stepAtTime, totalDuration, type RoutineStep } from './studioRoutine';
 import { routineMomentAt } from './routineMoment';
 
@@ -27,6 +28,44 @@ export function rulerTicks(total: number, pxPerSec: number, minPx = 48): number[
 /** Where step `from` ends up when it is dropped at time `t`. */
 export function dropIndex(steps: readonly RoutineStep[], from: number, t: number): number {
   return steps.filter((s, i) => i !== from && stepStart(steps, i) + s.duration / 2 < t).length;
+}
+
+/** Moves one step can mix. */
+export const MAX_MIXED = 8;
+/** The middle of a step takes a drop as a mix; nearer its ends the drop goes beside it. */
+const MIX_ZONE = [0.3, 0.7] as const;
+
+export type DropPlace = { into: number } | { before: number };
+
+/** What a drop at time `t` does; `from` is the step being dragged, or -1 for something new. */
+export function dropPlace(steps: readonly RoutineStep[], from: number, t: number, canMix: (into: number) => boolean): DropPlace {
+  const into = steps.findIndex((s, i) => {
+    const part = (t - stepStart(steps, i)) / s.duration;
+    return part > MIX_ZONE[0] && part < MIX_ZONE[1] && i !== from && canMix(i);
+  });
+  return into >= 0 ? { into } : { before: dropIndex(steps, from, t) };
+}
+
+/** Whether these clips can be mixed into a step: it has moves, room for them, and not all of them yet. */
+export function canMixInto(step: RoutineStep | undefined, clips: readonly string[]): boolean {
+  if (step?.type !== 'blend') return false;
+  const added = clips.filter((c) => !step.layers.some((l) => l.name === c)).length;
+  return added > 0 && step.layers.length + added <= MAX_MIXED;
+}
+
+/** Mix step `from` into step `into`, half and half. The result keeps the place and length of `into`. */
+export function mixSteps(steps: readonly RoutineStep[], from: number, into: number): readonly RoutineStep[] {
+  const a = steps[into];
+  const b = steps[from];
+  if (from === into || a?.type !== 'blend' || b?.type !== 'blend') return steps;
+  const layers: BlendLayerSpec[] = a.layers.map((l) => ({ ...l, weight: l.weight / 2 }));
+  for (const l of b.layers) {
+    const same = layers.find((x) => x.name === l.name);
+    if (same) same.weight += l.weight / 2;
+    else layers.push({ ...l, weight: l.weight / 2 });
+  }
+  const mixed: RoutineStep = { ...a, layers: layers.map((l) => ({ ...l, weight: round3(l.weight) })) };
+  return steps.map((s, i) => (i === into ? mixed : s)).filter((_, i) => i !== from);
 }
 
 export function moveStepTo(steps: readonly RoutineStep[], from: number, to: number): readonly RoutineStep[] {

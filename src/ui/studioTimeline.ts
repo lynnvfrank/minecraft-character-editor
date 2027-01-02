@@ -1,10 +1,13 @@
 /**
- * The timeline along the bottom of the dance studio (`#/studio`): the routine's steps, the intro's
- * camera shots and the backup dancers on one ruler, with a playhead to drag. All rules live in
+ * The timeline along the bottom of the dance studio (`#/studio`): the dance's moves, camera
+ * shots, backup dancers, music and backdrop on one ruler, with a playhead to drag. Choosing something
+ * here makes the right panel about it, and things from the library are dropped here. All rules live in
  * controllers/studioTimelineController.ts; this draws its snapshot and turns drags into calls.
  */
 import { formatSeconds, stepStart, type RoutineStep } from '../animation/studioRoutine';
-import { dropIndex, rulerTicks } from '../animation/studioTimeline';
+import { canMixInto, dropPlace, rulerTicks, type DropPlace } from '../animation/studioTimeline';
+import { onStudioDrag, type StudioItem } from '../lib/studioDrag';
+import type { StudioFocus } from '../lib/studioSections';
 import type { IntroCameraKey } from '../domain/dailyIntro';
 import type { GroupDanceSettings } from '../domain/groupDance';
 
@@ -15,6 +18,8 @@ export type StudioTimelineApi = {
     selectedStep: number | null;
     shots: readonly IntroCameraKey[] | null;
     selectedShot: number | null;
+    focus: StudioFocus | null;
+    music: boolean;
     dancers: GroupDanceSettings;
     cast: readonly (string | null)[];
     time: number;
@@ -31,12 +36,14 @@ export type StudioTimelineApi = {
   nudge: (frames: number) => void;
   selectStep: (index: number) => void;
   selectShot: (index: number) => void;
+  selectTrack: (track: Exclude<StudioFocus, 'move'>) => void;
   beginGesture: (shot?: number | null) => void;
   endGesture: () => void;
   trimStep: (index: number, t: number, reach: number) => void;
   moveStep: (from: number, to: number) => void;
   moveShot: (t: number, reach: number) => void;
-  setDelay: (sec: number) => void;
+  mixStep: (from: number, into: number) => void;
+  setDancerTime: (edge: 'enterSec' | 'leaveSec', t: number, reach: number) => void;
   split: () => void;
   addShot: () => void;
   reframeShot: () => void;
@@ -50,6 +57,8 @@ const SNAP_PX = 7;
 const DRAG_PX = 4;
 /** Room after the end, so the last edge and shot can be grabbed. */
 const END_PX = 22;
+/** What the ruler shows before there is a dance. */
+const EMPTY_SEC = 4;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -67,10 +76,10 @@ function hueOf(name: string): number {
 
 type Drag =
   | { kind: 'scrub' }
-  | { kind: 'step'; index: number; x: number; grab: number; moved: boolean; to: number }
+  | { kind: 'step'; index: number; x: number; grab: number; moved: boolean; to: DropPlace }
   | { kind: 'trim'; index: number }
   | { kind: 'shot'; index: number; x: number; moved: boolean }
-  | { kind: 'delay'; x: number; from: number };
+  | { kind: 'dancers'; edge: 'enterSec' | 'leaveSec' };
 
 export function createStudioTimeline(deps: {
   mount: HTMLElement | null;
@@ -78,6 +87,14 @@ export function createStudioTimeline(deps: {
   isOnStage: () => boolean;
   labelFor: (clip: string) => string;
   skinLabel: (path: string | null) => string | null;
+  /** The music's and the backdrop's names, and the backdrop as a CSS background. */
+  describe: () => { music: string; backdrop: string; backdropCss: string };
+  /** Hear about changes to those. */
+  subscribeDescribe: (listener: () => void) => void;
+  /** A move dropped here goes before move `before`, or mixes into move `into`. */
+  dropMove: (clip: string, place: DropPlace) => void;
+  /** Anything else dropped at `t`; `reach` is how close it snaps, in seconds. */
+  dropItem: (kind: Exclude<StudioItem['kind'], 'move'>, id: string, t: number, reach: number) => void;
 }) {
   const { timeline } = deps;
   const root = el('section', 'studio-timeline');
@@ -93,12 +110,13 @@ export function createStudioTimeline(deps: {
     return b;
   };
   const playBtn = tool('play', '▶ Play', 'Play from the playhead (Space)', () => timeline.togglePlay());
+  playBtn.classList.add('studio-btn--save');
   const clock = el('span', 'studio-timeline-clock');
   clock.id = 'studio-timeline-clock';
-  const splitBtn = tool('split', 'Split', 'Cut the step at the playhead in two (S)', () => timeline.split());
+  const splitBtn = tool('split', 'Split', 'Cut the move at the playhead in two (S)', () => timeline.split());
   const addShotBtn = tool('add-shot', 'Add shot', 'Add the view you have now as a camera shot at the playhead', () => timeline.addShot());
   const reframeBtn = tool('reframe', 'Use view', 'Change the selected shot to the view you have now', () => timeline.reframeShot());
-  const removeBtn = tool('remove', 'Remove', 'Remove the selected step or shot (Delete)', () => timeline.removeSelected());
+  const removeBtn = tool('remove', 'Remove', 'Remove what is chosen (Delete)', () => timeline.removeSelected());
   const undoBtn = tool('undo', 'Undo', 'Undo (Ctrl+Z)', () => timeline.undo());
   const redoBtn = tool('redo', 'Redo', 'Redo (Ctrl+Shift+Z)', () => timeline.redo());
   const foldBtn = tool('fold', '▾', 'Hide the timeline', () => {
@@ -129,8 +147,7 @@ export function createStudioTimeline(deps: {
   scroller.append(canvas);
   const body = el('div', 'studio-timeline-body');
   body.append(names, scroller);
-  const empty = el('p', 'studio-hint studio-timeline-empty', 'Open an intro or add a step to see it here.');
-  root.append(bar, body, empty);
+  root.append(bar, body);
   (deps.mount?.parentElement ?? document.body).append(root);
 
   let drag: Drag | null = null;
@@ -154,9 +171,28 @@ export function createStudioTimeline(deps: {
     return b;
   }
 
+  const focusOf: Record<string, Exclude<StudioFocus, 'move'> | undefined> = { shots: 'camera', dancers: 'dancers', music: 'music', backdrop: 'backdrop' };
+
+  /** Something that lasts from `from` to `to` on a track of its own. */
+  function trackBar(track: Exclude<StudioFocus, 'move'>, from: number, to: number, text: string, chosen: boolean): HTMLElement {
+    const b = el('div', `studio-timeline-bar-block ${track}`);
+    b.style.left = `${from * scale}px`;
+    b.style.width = `${Math.max(0, to - from) * scale}px`;
+    b.dataset.track = track;
+    b.title = text;
+    b.classList.toggle('selected', chosen);
+    b.append(el('span', 'studio-timeline-label', text));
+    return b;
+  }
+
   function row(name: string, className: string, children: readonly HTMLElement[]): HTMLElement {
-    const label = el('div', `studio-timeline-name ${className}`, name);
-    label.title = name;
+    const focus = focusOf[className];
+    const label = el(focus ? 'button' : 'div', `studio-timeline-name ${className}`, name);
+    if (focus && label instanceof HTMLButtonElement) {
+      label.type = 'button';
+      label.title = `Change the ${name.toLowerCase()}`;
+      label.addEventListener('click', () => timeline.selectTrack(focus));
+    }
     names.append(label);
     const r = el('div', `studio-timeline-row ${className}`);
     r.append(...children);
@@ -168,22 +204,24 @@ export function createStudioTimeline(deps: {
   function drawRows(s: ReturnType<StudioTimelineApi['getSnapshot']>): void {
     const room = scroller.clientWidth - canvas.offsetLeft - END_PX;
     // The scale stays put during a drag, or the edge would run away from the pointer.
-    if (!drag && room > 0) scale = Math.max(MIN_PX_PER_SEC, room / Math.max(1, s.total));
+    const span = s.total || EMPTY_SEC;
+    if (!drag && room > 0) scale = Math.max(MIN_PX_PER_SEC, room / Math.max(1, span));
+    const info = deps.describe();
     const cast = Array.from({ length: s.dancers.count }, (_, i) => deps.skinLabel(s.cast[i] ?? null) ?? `Backup ${i + 1}`);
-    const key = JSON.stringify([s.steps, s.selectedStep, s.shots, s.selectedShot, s.dancers, cast, scale]);
+    const key = JSON.stringify([s.steps, s.selectedStep, s.shots, s.selectedShot, s.focus, s.music, s.dancers, cast, info, scale]);
     if (key === drawn) return;
     drawn = key;
-    canvas.style.width = `${Math.floor(s.total * scale + END_PX)}px`;
+    canvas.style.width = `${Math.floor(span * scale + END_PX)}px`;
     names.replaceChildren();
 
-    const ticks = rulerTicks(s.total, scale).map((t) => {
+    const ticks = rulerTicks(span, scale).map((t) => {
       const mark = el('span', 'studio-timeline-tick', formatSeconds(t));
       mark.style.left = `${t * scale}px`;
       return mark;
     });
     const steps = s.steps.map((step, i) => {
       const b = block(step, stepStart(s.steps, i), 'studio-timeline-step');
-      b.classList.toggle('selected', i === s.selectedStep && s.selectedShot === null);
+      b.classList.toggle('selected', i === s.selectedStep && s.focus === 'move');
       b.dataset.step = String(i);
       const edge = el('div', 'studio-timeline-edge');
       edge.dataset.edge = String(i);
@@ -192,23 +230,33 @@ export function createStudioTimeline(deps: {
     });
     const shots = (s.shots ?? []).map((shot, i) => {
       const d = el('div', 'studio-timeline-shot');
-      d.style.left = `${Math.min(shot.t, s.total) * scale}px`;
+      d.style.left = `${Math.min(shot.t, span) * scale}px`;
       d.classList.toggle('selected', i === s.selectedShot);
       d.classList.toggle('late', shot.t > s.total);
       d.dataset.shot = String(i);
       d.title = `Shot ${i + 1} · ${formatSeconds(shot.t)}${shot.t > s.total ? ' (after the end)' : ''}`;
       return d;
     });
-    const all = [row('', 'ruler', ticks), row('Steps', 'steps', steps)];
-    if (s.shots) all.push(row('Camera', 'shots', shots));
-    all.push(...cast.map((name) =>
-      row(name, 'backup', s.steps.map((step, i) => {
-        const b = block(step, stepStart(s.steps, i) + s.dancers.offsetSec, 'studio-timeline-copy');
-        b.dataset.delay = '';
-        b.title = `${name} · ${s.dancers.offsetSec ? `${formatSeconds(s.dancers.offsetSec)} behind` : 'in step'} (drag to change)`;
-        return b;
-      }))
-    ));
+    if (!steps.length) steps.push(el('div', 'studio-timeline-start', 'Drag a move here to start your dance'));
+    const all = [row('', 'ruler', ticks), row('Moves', 'steps', steps), row('Camera', 'shots', shots)];
+    if (s.dancers.count > 0) {
+      const { enterSec = 0, leaveSec = span } = s.dancers;
+      const friends = trackBar('dancers', enterSec, Math.min(span, leaveSec), cast.join(' + '), s.focus === 'dancers');
+      for (const edge of ['enterSec', 'leaveSec'] as const) {
+        const grip = el('div', `studio-timeline-edge ${edge}`);
+        grip.dataset.stay = edge;
+        grip.title = edge === 'enterSec' ? 'Drag to when they appear' : 'Drag to when they leave';
+        friends.append(grip);
+      }
+      friends.classList.toggle('arrives', enterSec > 0);
+      friends.classList.toggle('leaves', leaveSec < span);
+      all.push(row('Dancers', 'dancers', [friends]));
+    }
+    if (s.music) all.push(row('Music', 'music', [trackBar('music', 0, span, `♪ ${info.music}`, s.focus === 'music')]));
+    const scenery = trackBar('backdrop', 0, span, info.backdrop, s.focus === 'backdrop');
+    if (info.backdropCss) scenery.style.background = info.backdropCss;
+    all.push(row('Backdrop', 'backdrop', [scenery]));
+    for (const label of names.children) label.classList.toggle('selected', !!s.focus && focusOf[[...label.classList].find((c) => focusOf[c]) ?? ''] === s.focus);
     rows.replaceChildren(...all);
   }
 
@@ -224,10 +272,10 @@ export function createStudioTimeline(deps: {
     addShotBtn.hidden = !s.shots;
     addShotBtn.disabled = none;
     reframeBtn.hidden = s.selectedShot === null;
-    removeBtn.disabled = s.selectedShot === null && s.selectedStep === null;
+    removeBtn.disabled = s.focus === null || s.focus === 'backdrop' || (s.focus === 'camera' && s.selectedShot === null);
     undoBtn.disabled = !s.canUndo;
     redoBtn.disabled = !s.canRedo;
-    if (none || root.classList.contains('folded')) return;
+    if (root.classList.contains('folded')) return;
     drawRows(s);
     const x = s.time * scale;
     playhead.style.transform = `translateX(${x}px)`;
@@ -241,7 +289,7 @@ export function createStudioTimeline(deps: {
   const xOf = (e: PointerEvent) => e.clientX - canvas.getBoundingClientRect().left;
 
   scroller.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || drag || !timeline.getSnapshot().steps.length) return;
+    if (e.button !== 0 || drag) return;
     // The scrollbar is part of the element but not of the timeline.
     if (e.clientY > scroller.getBoundingClientRect().top + scroller.clientHeight) return;
     e.preventDefault();
@@ -252,14 +300,18 @@ export function createStudioTimeline(deps: {
     const edge = hit('edge');
     const step = hit('step');
     const shot = hit('shot');
+    const stay = hit('stay');
+    const track = hit('track');
+    if (track !== undefined) timeline.selectTrack(track as Exclude<StudioFocus, 'move'>);
+    if (track !== undefined && stay === undefined) return;
     if (edge !== undefined) drag = { kind: 'trim', index: Number(edge) };
     else if (step !== undefined) {
       const index = Number(step);
-      drag = { kind: 'step', index, x, grab: x - stepStart(timeline.getSnapshot().steps, index) * scale, moved: false, to: index };
+      drag = { kind: 'step', index, x, grab: x - stepStart(timeline.getSnapshot().steps, index) * scale, moved: false, to: { before: index } };
     } else if (shot !== undefined) drag = { kind: 'shot', index: Number(shot), x, moved: false };
-    else if (hit('delay') !== undefined) drag = { kind: 'delay', x, from: timeline.getSnapshot().dancers.offsetSec };
+    else if (stay !== undefined) drag = { kind: 'dancers', edge: stay as 'enterSec' | 'leaveSec' };
     else drag = { kind: 'scrub' };
-    if (drag.kind === 'trim' || drag.kind === 'delay') timeline.beginGesture();
+    if (drag.kind === 'trim' || drag.kind === 'dancers') timeline.beginGesture();
     if (drag.kind === 'scrub') timeline.scrub(x / scale);
     scroller.setPointerCapture(e.pointerId);
   });
@@ -270,7 +322,7 @@ export function createStudioTimeline(deps: {
     const reach = e.altKey ? 0 : SNAP_PX / scale;
     if (drag.kind === 'scrub') timeline.scrub(x / scale);
     else if (drag.kind === 'trim') timeline.trimStep(drag.index, x / scale, reach);
-    else if (drag.kind === 'delay') timeline.setDelay(drag.from + (x - drag.x) / scale);
+    else if (drag.kind === 'dancers') timeline.setDancerTime(drag.edge, x / scale, reach);
     else if (drag.kind === 'shot') {
       if (!drag.moved && Math.abs(x - drag.x) < DRAG_PX) return;
       if (!drag.moved) timeline.beginGesture(drag.index);
@@ -280,13 +332,16 @@ export function createStudioTimeline(deps: {
       if (!drag.moved && Math.abs(x - drag.x) < DRAG_PX) return;
       drag.moved = true;
       const { steps } = timeline.getSnapshot();
-      drag.to = dropIndex(steps, drag.index, x / scale);
+      const moving = steps[drag.index];
+      const clips = moving?.type === 'blend' ? moving.layers.map((l) => l.name) : [];
+      drag.to = dropPlace(steps, drag.index, x / scale, (i) => canMixInto(steps[i], clips));
       const block = rows.querySelector<HTMLElement>(`[data-step="${drag.index}"]`);
       block?.classList.add('dragging');
       if (block) block.style.left = `${x - drag.grab}px`;
       // Counted without the dragged step, so past its own place the gap is one further on.
-      dropMark.hidden = drag.to === drag.index;
-      dropMark.style.left = `${stepStart(steps, drag.to > drag.index ? drag.to + 1 : drag.to) * scale}px`;
+      const gap = 'into' in drag.to ? -1 : drag.to.before;
+      if ('before' in drag.to && gap === drag.index) showPlace(null);
+      else showPlace('into' in drag.to ? drag.to : { before: gap > drag.index ? gap + 1 : gap });
     }
   });
 
@@ -294,11 +349,13 @@ export function createStudioTimeline(deps: {
     const was = drag;
     if (!was) return;
     drag = null;
-    dropMark.hidden = true;
+    showPlace(null);
     drawn = '';
     if (was.kind === 'step' && keep) {
-      if (was.moved) timeline.moveStep(was.index, was.to);
-      else timeline.selectStep(was.index);
+      const { to } = was;
+      if (!was.moved) timeline.selectStep(was.index);
+      else if ('into' in to) timeline.mixStep(was.index, to.into);
+      else timeline.moveStep(was.index, to.before);
     } else if (was.kind === 'shot' && !was.moved) {
       if (keep) timeline.selectShot(was.index);
     } else if (was.kind !== 'step' && was.kind !== 'scrub') timeline.endGesture();
@@ -342,7 +399,36 @@ export function createStudioTimeline(deps: {
     act();
   });
 
+  /** Mark where a drop would go: a line between moves, or the move it would mix into. */
+  function showPlace(place: DropPlace | null): void {
+    dropMark.hidden = !place || 'into' in place;
+    for (const b of rows.querySelectorAll<HTMLElement>('[data-step]')) b.classList.toggle('mixing', !!place && 'into' in place && b.dataset.step === String(place.into));
+    if (place && 'before' in place) dropMark.style.left = `${stepStart(timeline.getSnapshot().steps, place.before) * scale}px`;
+  }
+
+  onStudioDrag(({ item, x, y, phase }) => {
+    const box = root.getBoundingClientRect();
+    const over = x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+    const { steps, total } = timeline.getSnapshot();
+    const t = (x - canvas.getBoundingClientRect().left) / scale;
+    const place = dropPlace(steps, -1, t, (i) => canMixInto(steps[i], [item.id]));
+    root.classList.toggle('awaiting', phase === 'over');
+    root.classList.toggle('over', phase === 'over' && over);
+    if (phase !== 'over' || !over) showPlace(null);
+    else if (item.kind === 'move') showPlace(place);
+    else {
+      dropMark.hidden = item.kind === 'music';
+      dropMark.style.left = `${Math.min(Math.max(0, t), total) * scale}px`;
+    }
+    if (phase !== 'drop' || !over) return;
+    if (item.kind === 'move') deps.dropMove(item.id, place);
+    else deps.dropItem(item.kind, item.id, t, SNAP_PX / scale);
+  });
+
+  // The right panel ends above the timeline, whatever its height.
+  new ResizeObserver(() => document.body.style.setProperty('--studio-timeline-height', `${root.offsetHeight}px`)).observe(root);
   timeline.subscribe(render);
+  deps.subscribeDescribe(render);
   new ResizeObserver(render).observe(scroller);
   render();
   return { render };

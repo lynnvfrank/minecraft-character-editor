@@ -67,7 +67,7 @@ export function createStudioBeatPanel(deps: StudioBeatPanelDeps) {
 
   // Play + groove
   const playRow = el('div', 'studio-row');
-  const playBtn = button('▶ Play', 'studio-btn studio-beat-play');
+  const playBtn = button('▶ Listen', 'studio-btn studio-beat-play');
   playBtn.id = 'studio-beat-play';
   playBtn.setAttribute('aria-pressed', 'false');
   const grooveSel = el('select', 'studio-select');
@@ -109,7 +109,13 @@ export function createStudioBeatPanel(deps: StudioBeatPanelDeps) {
 
   const hint = el('p', 'studio-hint');
   hint.setAttribute('aria-live', 'polite');
-  section.body.append(playRow, bpmRow, volRow, bounceRow, hint);
+  const snapLabel = el('label', 'studio-check');
+  const snapBox = el('input');
+  snapBox.type = 'checkbox';
+  snapBox.id = 'studio-snap-beat';
+  snapBox.addEventListener('change', () => settings.set({ snap: snapBox.checked }));
+  snapLabel.append(snapBox, document.createTextNode(' Make every move last whole beats'));
+  section.body.append(playRow, bpmRow, volRow, bounceRow, snapLabel, hint);
   mountStudioSection(deps.mount, section.root);
 
   if (!beat.canPlay()) {
@@ -141,9 +147,10 @@ export function createStudioBeatPanel(deps: StudioBeatPanelDeps) {
   function render(): void {
     const s = settings.get();
     const playing = beat.isPlaying();
-    playBtn.textContent = playing ? '■ Stop' : '▶ Play';
+    playBtn.textContent = playing ? '■ Stop' : '▶ Listen';
     playBtn.setAttribute('aria-pressed', String(playing));
     section.root.classList.toggle('playing', playing);
+    snapBox.checked = s.snap;
     setIfIdle(grooveSel, s.groove);
     setIfIdle(bpmSlider, String(s.bpm));
     bpmVal.textContent = `${s.bpm}`;

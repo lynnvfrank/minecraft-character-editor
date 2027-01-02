@@ -284,7 +284,9 @@ export function createBlockWorldController(scene: THREE.Scene) {
    */
   function update(r: Route, close = 0): void {
     const show = r === 'viewer' || r === 'creator';
-    setVillageLook(show && stage !== plain, close);
+    // The studio has its own stage, in the soft light of the editor.
+    if (r === 'studio') setVillageLook(true, 1);
+    else setVillageLook(show && stage !== plain, close);
     if (show === shown) return;
     shown = show;
     holder.visible = show;

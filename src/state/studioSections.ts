@@ -10,7 +10,7 @@ import {
   type StudioSectionsOpen,
 } from '../lib/studioSections';
 
-export const STUDIO_SECTIONS_KEY = 'studio.sections';
+export const STUDIO_SECTIONS_KEY = 'studio.sections.3';
 
 /** Minimal Storage shape so tests can pass a Map-backed fake (Node has no localStorage). */
 export type KeyValueStorage = { getItem(key: string): string | null; setItem(key: string, value: string): void };

@@ -4,7 +4,7 @@
  * around them, a sky that fades into haze, and water that mirrors it.
  *
  * It patches the stock materials, so characters and blocks share the scene's lights. Everything is
- * neutral while `villageOn` is 0: thumbnails, the studio and the other lighting presets draw as
+ * neutral while `villageOn` is 0: thumbnails, recorded intros and the other lighting presets draw as
  * they always have. viewer/villageView.ts draws the frame.
  */
 import * as THREE from 'three';

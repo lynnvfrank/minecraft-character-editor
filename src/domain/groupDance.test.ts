@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_GROUP_DANCE,
   SOLO_CAMERA_DISTANCE,
+  dancerPresence,
   formationOffsets,
   groupFraming,
   normalizeGroupDance,
@@ -175,6 +176,21 @@ describe('group shot', () => {
     near(turned.dz, 0);
     near(turned.extraDistance, front.extraDistance);
     near(front.extraDistance, groupFraming(offsets).distance - SOLO_CAMERA_DISTANCE);
+  });
+});
+
+describe('coming and going', () => {
+  test('they fade in and out, and are simply there without times', () => {
+    const s = { enterSec: 1, leaveSec: 3 };
+    assert.deepEqual([0, 1, 1.2, 2, 2.8, 3, 9].map((t) => Math.round(dancerPresence(t, s) * 10) / 10), [0, 0, 0.5, 1, 0.5, 0, 0]);
+    assert.equal(dancerPresence(null, s), 1);
+    assert.equal(dancerPresence(0, {}), 1);
+  });
+  test('times are kept sensible, and can be taken away', () => {
+    const base = normalizeGroupDance({ count: 1, enterSec: 2, leaveSec: 1 });
+    assert.deepEqual([base.enterSec, base.leaveSec], [2, 3]);
+    assert.equal('enterSec' in normalizeGroupDance({ ...base, enterSec: undefined }, base), false);
+    assert.equal(normalizeGroupDance({ ...base, enterSec: 'x' }, base).enterSec, 2);
   });
 });
 

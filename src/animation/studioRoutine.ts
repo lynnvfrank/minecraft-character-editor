@@ -41,7 +41,7 @@ export function clampStepDuration(sec: number, fallback: number = DEFAULT_STEP_S
 
 const inRange = (steps: readonly RoutineStep[], i: number) => Number.isInteger(i) && i >= 0 && i < steps.length;
 
-/** Append a blend (e.g. from `mixToBlendStep`) with its own length. */
+/** Append a blend with its own length. */
 export function addStep(steps: readonly RoutineStep[], blend: BlendStep, durationSec: number): RoutineStep[] {
   return [...steps, { type: 'blend', layers: blend.layers, duration: clampStepDuration(durationSec) }];
 }
@@ -247,7 +247,7 @@ export function routineWeightsAt(
 }
 
 /**
- * Turn a saved blend back into a studio mix (playing layers, no crossfade) so it can be tweaked.
+ * Turn a saved blend back into a studio mix (playing layers) so it can be tweaked.
  * Normalize is on when the weights already add up to 100%, so the sliders read the same numbers.
  */
 export function blendStepToMix(step: BlendStep): StudioMix {

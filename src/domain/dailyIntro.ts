@@ -23,7 +23,14 @@ export type IntroCameraKey = {
 /** Backup dancers of an intro; `skins` are skin paths, one per dancer. */
 export type IntroDancers = GroupDanceSettings & { skins: string[] };
 
-export type DailyIntro = {
+/** What the Studio shows and plays around an intro. A recording has neither: it is a silent cutout. */
+export type IntroScenery = {
+  music?: { groove: string; bpm: number; bounce?: number };
+  /** `color` goes with the id "custom"; the floor is there unless it is false. */
+  backdrop?: { id: string; color?: string; floor?: boolean };
+};
+
+export type DailyIntro = IntroScenery & {
   id: string;
   label: string;
   /** Skin file name (without .png) this intro belongs to; without one it is shared. */
@@ -55,7 +62,7 @@ export type IntroClip = { label: string; width: number; height: number; fps: num
 export type OpenedFile = OpenedIntro | { clip: IntroClip };
 
 /** What goes into an .intro file; `outfitLabel` is the name shown under the dance. */
-export type IntroExport = Pick<DailyIntro, 'label' | 'steps' | 'camera' | 'dancers'> & {
+export type IntroExport = Pick<DailyIntro, 'label' | 'steps' | 'camera' | 'dancers' | 'music' | 'backdrop'> & {
   skinPath: string;
   armModel: IntroOutfit['armModel'];
   outfitLabel: string;
@@ -92,6 +99,16 @@ export function introStageCenter(dancers?: Pick<GroupDanceSettings, 'count' | 'f
 export function relabelIntro(label: string, from: string, to: string): string {
   if (label === from) return to;
   return label.startsWith(`${from}:`) ? to + label.slice(from.length) : label;
+}
+
+/** A name for a copy that no other intro has: "Boss", then "Boss copy", then "Boss copy 2". */
+export function copyLabel(label: string, taken: readonly string[]): string {
+  const base = label.replace(/ copy( \d+)?$/, '').slice(0, 68);
+  if (!taken.includes(label)) return label;
+  for (let n = 1; ; n++) {
+    const next = n === 1 ? `${base} copy` : `${base} copy ${n}`;
+    if (!taken.includes(next)) return next;
+  }
 }
 
 /** An id for a new intro made from its label, different from every id in use. */

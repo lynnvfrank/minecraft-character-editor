@@ -38,7 +38,7 @@ const BONE_MAP = [
 ];
 
 /** Running boy hierarchy for the animated bones (Bone011 is the hips; it stays at identity). */
-const TARGET_PARENT = {
+export const TARGET_PARENT = {
   BonesCharacter: null,
   Bone011: 'BonesCharacter',
   Body: 'Bone011',
@@ -189,8 +189,9 @@ const worldPos = (m) => new THREE.Vector3().setFromMatrixPosition(m);
 /**
  * World rotations of the Running boy bones in a T-pose. The rig's bind pose has the arms hanging
  * down, so the arms are swung up 90 degrees about Z (left arm toward +X, right toward -X).
+ * `bind` is the pose before that, with the arms down.
  */
-function targetReference(rigGroup) {
+export function targetReference(rigGroup) {
   rigGroup.updateMatrixWorld(true);
   const ref = {};
   for (const name of Object.keys(TARGET_PARENT)) {
@@ -198,13 +199,14 @@ function targetReference(rigGroup) {
     if (!obj) throw new Error(`Running boy rig has no "${name}" node`);
     ref[name] = obj.getWorldQuaternion(new THREE.Quaternion());
   }
+  const bind = Object.fromEntries(Object.entries(ref).map(([name, q]) => [name, q.clone()]));
   const up = (sign) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), (sign * Math.PI) / 2);
   for (const n of ['ArmLeftUpper', 'ArmLeftLower']) ref[n].premultiply(up(1));
   for (const n of ['ArmRightUpper', 'ArmRightLower']) ref[n].premultiply(up(-1));
 
   const hip = rigGroup.getObjectByName('LegLeftUpper').getWorldPosition(new THREE.Vector3());
   const foot = rigGroup.getObjectByName('LegLeftLower_end').getWorldPosition(new THREE.Vector3());
-  return { ref, legLength: hip.y - foot.y };
+  return { ref, bind, legLength: hip.y - foot.y };
 }
 
 // ---------------------------------------------------------------------------

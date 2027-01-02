@@ -21,7 +21,16 @@ export type GroupDanceSettings = {
   count: number;
   formation: Formation;
   offsetSec: number;
+  /** When they fade in; without it they are there from the start. */
+  enterSec?: number;
+  /** When they have faded out; without it they stay to the end. */
+  leaveSec?: number;
 };
+
+/** How long backup dancers take to fade in or out. */
+export const DANCER_FADE_SEC = 0.4;
+/** They are on stage for at least this long. */
+export const MIN_DANCER_STAY_SEC = 1;
 
 export const DEFAULT_GROUP_DANCE: GroupDanceSettings = { count: 0, formation: 'line', offsetSec: 0 };
 
@@ -45,7 +54,28 @@ export function normalizeGroupDance(
       DANCE_OFFSETS_SEC[0]
     );
   }
-  return { count, formation, offsetSec };
+  const time = (raw: unknown, was: number | undefined) =>
+    raw === undefined ? undefined : typeof raw === 'number' && Number.isFinite(raw) ? Math.round(Math.max(0, raw) * 1000) / 1000 : was;
+  const enterSec = time(v.enterSec, base.enterSec) || undefined;
+  const leaveSec = time(v.leaveSec, base.leaveSec);
+  return {
+    count,
+    formation,
+    offsetSec,
+    ...(enterSec ? { enterSec } : {}),
+    ...(leaveSec !== undefined ? { leaveSec: Math.max(leaveSec, (enterSec ?? 0) + MIN_DANCER_STAY_SEC) } : {}),
+  };
+}
+
+/** On stage for the whole dance: spread before settings that replace others, or old times would stay. */
+export const WHOLE_DANCE: Partial<GroupDanceSettings> = { enterSec: undefined, leaveSec: undefined };
+
+/** How much of the backup dancers shows `t` seconds into a dance, 0 to 1. Outside a dance, all of it. */
+export function dancerPresence(t: number | null, s: Pick<GroupDanceSettings, 'enterSec' | 'leaveSec'>): number {
+  if (t === null) return 1;
+  const arriving = s.enterSec ? (t - s.enterSec) / DANCER_FADE_SEC : 1;
+  const leaving = s.leaveSec !== undefined ? (s.leaveSec - t) / DANCER_FADE_SEC : 1;
+  return Math.min(1, Math.max(0, Math.min(arriving, leaving)));
 }
 
 /** Settings from untrusted JSON (localStorage); the defaults when nothing usable is stored. */

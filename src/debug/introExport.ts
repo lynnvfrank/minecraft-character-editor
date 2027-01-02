@@ -19,7 +19,7 @@ import type { CharacterState } from '../controllers/characterTypes';
 import { dressCharacter, sleep, waitFor, type DressDeps } from '../controllers/dressCharacter';
 import type { SavedSequenceStep } from '../domain/sequences';
 import type { ArmModel } from '../skin/armModel';
-import { getLightingPreset, setLightingPreset, type LightingPresetId } from '../viewer/scene';
+import { getLightingPreset, setLightingPreset, suspendDayNightLighting, type LightingPresetId } from '../viewer/scene';
 import { captureStagePhoto } from '../viewer/stagePhoto';
 
 export type IntroExportDeps = DressDeps & {
@@ -31,7 +31,7 @@ export type IntroExportDeps = DressDeps & {
   dancers: {
     cast: (dancers: IntroDancers | null) => void;
     onStage: () => CharacterState[];
-    update: (delta: number, leadWeights: Map<string, ResolvedLayer>, routineNear: (offset: number) => RoutineMoment) => void;
+    update: (delta: number, leadWeights: Map<string, ResolvedLayer>, routineNear: (offset: number) => RoutineMoment, time: number) => void;
   };
 };
 
@@ -55,26 +55,6 @@ export type IntroExportResult = {
   height: number;
   fps: number;
 };
-
-/**
- * Turn off the rig's specular highlight: on flat block faces it covers a whole face or chest at
- * once and washes the skin out to white in some poses. Returns a function that puts it back.
- */
-function muteSpecular(model: THREE.Object3D): () => void {
-  const restore: Array<() => void> = [];
-  model.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-      const mat = m as THREE.MeshPhongMaterial;
-      if (!mat?.specular?.isColor) continue;
-      const was = mat.specular.clone();
-      mat.specular.setScalar(0);
-      restore.push(() => mat.specular.copy(was));
-    }
-  });
-  return () => restore.forEach((fn) => fn());
-}
 
 /**
  * Opaque in the middle, fading to nothing over the outer 8% of the width on every side, so a
@@ -142,7 +122,8 @@ export function installIntroExport(deps: IntroExportDeps): void {
 
       const lightingWas = getLightingPreset();
       if (options.lighting) setLightingPreset(options.lighting);
-      const restoreSpecular = [char, ...deps.dancers.onStage()].map((c) => muteSpecular(c.model));
+      // The plain light, so new clips match the ones that are in the game.
+      const restoreLight = suspendDayNightLighting();
       for (const action of Object.values(char.actions)) action.stop();
       const cellCanvas = document.createElement('canvas');
       cellCanvas.width = frameWidth;
@@ -166,7 +147,7 @@ export function installIntroExport(deps: IntroExportDeps): void {
           seekStepClips(char.actions, steps[index]);
         }
         char.mixer.update(i === 0 ? 0 : dt);
-        if (group) deps.dancers.update(i === 0 ? 0 : dt, weights, (offset) => routineMomentAt(steps, i * dt + offset, clipLength));
+        if (group) deps.dancers.update(i === 0 ? 0 : dt, weights, (offset) => routineMomentAt(steps, i * dt + offset, clipLength), i * dt);
         const pose = shotPose(shotAt(cameraKeys, i * dt), center, facing);
         camera.position.copy(pose.position);
         camera.lookAt(pose.target.x, pose.target.y, pose.target.z);
@@ -180,7 +161,7 @@ export function installIntroExport(deps: IntroExportDeps): void {
         frames.push(cellCanvas.toDataURL('image/png'));
       }
 
-      restoreSpecular.forEach((restore) => restore());
+      restoreLight();
       if (options.lighting) setLightingPreset(lightingWas);
 
       return { frames, width: frameWidth, height: frameHeight, fps };

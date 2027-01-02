@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSubscribable } from '../lib/subscribable';
 import type { RoutineStep } from '../animation/studioRoutine';
-import type { IntroCameraKey } from '../domain/dailyIntro';
+import type { IntroCameraKey, IntroScenery } from '../domain/dailyIntro';
 import type { GroupDanceSettings } from '../domain/groupDance';
 import { createStudioTimelineController } from './studioTimelineController';
 
@@ -19,6 +19,10 @@ function setup(opts: { bpm?: number } = {}) {
   let stage: { routineTime: number | null; routineHeld: boolean } = { routineTime: null, routineHeld: false };
   let dancers: GroupDanceSettings = { count: 1, formation: 'line', offsetSec: 0 };
   const intro = { camera: [{ t: 0 }, { t: 2 }] as readonly IntroCameraKey[], cast: [null] as readonly (string | null)[], busy: null as string | null, stageSerial: 0 };
+  const musicSlice = createSubscribable();
+  const music = { on: false, playing: false };
+  const scenerySlice = createSubscribable();
+  let look: IntroScenery = {};
   const cameras: boolean[] = [];
   const setStage = (time: number | null, held: boolean) => {
     stage = { routineTime: time, routineHeld: held };
@@ -48,6 +52,7 @@ function setup(opts: { bpm?: number } = {}) {
       },
       subscribe: routineSlice.subscribe,
       onSelect: selectSlice.subscribe,
+      deselect: () => ((selected = null), selectSlice.notify()),
     },
     dancers: { get: () => dancers, set: (p) => ((dancers = { ...dancers, ...p }), dancerSlice.notify()), subscribe: dancerSlice.subscribe },
     intros: {
@@ -59,10 +64,18 @@ function setup(opts: { bpm?: number } = {}) {
       setShotFromView: () => {},
       setShotsAndCast: (next) => (Object.assign(intro, next), introSlice.notify()),
     },
+    music: {
+      isOn: () => music.on,
+      setOn: (on) => ((music.on = on), musicSlice.notify()),
+      start: () => (music.playing = true),
+      stop: () => (music.playing = false),
+      subscribe: musicSlice.subscribe,
+    },
+    scenery: { get: () => look, set: (next) => ((look = next), scenerySlice.notify()), subscribe: scenerySlice.subscribe },
     snapBpm: () => opts.bpm ?? null,
   });
   const durations = () => steps.map((s) => s.duration);
-  return { timeline, intro, introSlice, durations, cameras, setStage, setSteps: (s: RoutineStep[]) => ((steps = s), routineSlice.notify()), dancers: () => dancers };
+  return { timeline, look: () => look, setLook: (next: IntroScenery) => ((look = next), scenerySlice.notify()), music, steps: () => steps, intro, introSlice, durations, cameras, setStage, setSteps: (s: RoutineStep[]) => ((steps = s), routineSlice.notify()), dancers: () => dancers };
 }
 
 test('playing starts at the playhead, pausing stays put, and the end starts over', () => {
@@ -143,12 +156,80 @@ test('with Snap to beat, lengths stay on the beat', () => {
   assert.equal(durations()[0]! % 0.5, 0);
 });
 
-test('delays are ones the dancers can have', () => {
+test('dropping a step on another mixes them, and undo takes them apart', () => {
+  const { timeline, steps } = setup();
+  timeline.mixStep(0, 1);
+  const mixed = steps()[0]!;
+  assert.deepEqual([steps().length, mixed.duration, timeline.getSnapshot().selectedStep], [2, 2, 0]);
+  assert.deepEqual(mixed.type === 'blend' && mixed.layers.map((l) => [l.name, l.weight]), [['b', 0.5], ['a', 0.5]]);
+  timeline.undo();
+  assert.equal(steps().length, 3);
+});
+
+test('dancers come on and leave within the dance, and stay a moment', () => {
   const { timeline, dancers } = setup();
-  timeline.setDelay(0.31);
-  assert.equal(dancers().offsetSec, 0.25);
-  timeline.setDelay(-2);
-  assert.equal(dancers().offsetSec, 0);
+  timeline.addDancers(2, 1.02, 0.1);
+  assert.deepEqual([dancers().count, dancers().enterSec, timeline.getSnapshot().focus], [2, 1, 'dancers']);
+  timeline.setDancerTime('leaveSec', 1.2, 0);
+  assert.equal(dancers().leaveSec, 2);
+  timeline.setDancerTime('leaveSec', 99, 0);
+  assert.equal(dancers().leaveSec, undefined);
+  timeline.setDancerTime('enterSec', -1, 0);
+  assert.equal(dancers().enterSec, undefined);
+});
+
+test('undo takes back when dancers arrive, and without dancers their track is not chosen', () => {
+  const { timeline, dancers } = setup();
+  timeline.addDancers(2, 0, 0);
+  timeline.setDancerTime('enterSec', 2, 0);
+  timeline.undo();
+  assert.deepEqual([dancers().count, dancers().enterSec], [2, undefined]);
+  timeline.undo();
+  assert.notEqual(dancers().count, 2);
+  assert.equal(timeline.getSnapshot().focus, dancers().count ? 'dancers' : null);
+});
+
+test('music and backdrop can be undone, and a slider counts once', () => {
+  const { timeline, look, setLook, setSteps } = setup();
+  for (const bpm of [100, 101, 102]) setLook({ music: { groove: 'disco', bpm } });
+  setSteps([step('z', 3)]);
+  setLook({ backdrop: { id: 'sunset' } });
+  timeline.undo();
+  assert.deepEqual(look(), { music: { groove: 'disco', bpm: 102 } });
+  timeline.undo();
+  timeline.undo();
+  assert.deepEqual([look(), timeline.getSnapshot().canUndo], [{}, false]);
+  timeline.redo();
+  assert.deepEqual(look(), { music: { groove: 'disco', bpm: 102 } });
+});
+
+test('music on the timeline plays and stops with the dance', () => {
+  const { timeline, music, setStage } = setup();
+  timeline.togglePlay();
+  assert.equal(music.playing, false);
+  timeline.togglePlay();
+  timeline.addMusic();
+  timeline.togglePlay();
+  assert.equal(music.playing, true);
+  setStage(4, true);
+  assert.equal(music.playing, false);
+  timeline.removeSelected();
+  assert.deepEqual([music.on, timeline.getSnapshot().focus], [false, null]);
+});
+
+test('one thing is chosen at a time', () => {
+  const { timeline } = setup();
+  const focus = () => timeline.getSnapshot().focus;
+  timeline.selectStep(1);
+  assert.equal(focus(), 'move');
+  timeline.selectTrack('backdrop');
+  assert.equal(focus(), 'backdrop');
+  timeline.selectShot(1);
+  assert.equal(focus(), 'camera');
+  timeline.selectStep(1);
+  assert.equal(focus(), 'move');
+  timeline.clearSelection();
+  assert.equal(focus(), null);
 });
 
 test('opening another intro starts over, and saving is not an edit', () => {
