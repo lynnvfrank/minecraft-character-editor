@@ -355,6 +355,19 @@ export function createStudioTimelineController(deps: StudioTimelineDeps) {
       this.moveShot(t, 0);
       this.endGesture();
     },
+    /** How the camera gets to the selected shot, and whether it stops there. */
+    setShotFeel(feel: Pick<IntroCameraKey, 'ease' | 'through'>): void {
+      if (selectedShot === null || !intros) return;
+      const { camera, cast } = intros.getSnapshot();
+      intros.setShotsAndCast({ camera: camera.map((k, i) => (i === selectedShot ? { ...k, ...feel } : k)), cast });
+    },
+    /** Play from the shot before the selected one, to see how the camera gets there. */
+    playToShot(): void {
+      const before = selectedShot === null ? undefined : intros?.getSnapshot().camera[selectedShot - 1];
+      if (!before) return;
+      scrub(before.t);
+      this.togglePlay();
+    },
     /** Bring backup dancers on at `t`. */
     addDancers(count: number, t: number, reach: number): void {
       const at = snapTime(Math.max(0, t), stepEdges(routine.get()), reach);

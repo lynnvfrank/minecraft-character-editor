@@ -7,6 +7,10 @@
 import { formationOffsets, type GroupDanceSettings, type StageOffset } from './groupDance';
 import type { SavedSequenceStep } from './sequences';
 
+/** How the camera moves to a shot from the one before it. */
+export const CAMERA_EASES = ['smooth', 'snappy', 'slow-start', 'slow-finish', 'bouncy', 'cut'] as const;
+export type CameraEase = (typeof CAMERA_EASES)[number];
+
 export type IntroCameraKey = {
   /** Seconds from the start of the intro. */
   t: number;
@@ -18,6 +22,10 @@ export type IntroCameraKey = {
   lookY?: number;
   /** Camera height above the point it looks at; negative looks up at the character. */
   height?: number;
+  /** How it gets here; smooth when left out. */
+  ease?: CameraEase;
+  /** Slow down here and go on to the next shot without stopping. */
+  through?: boolean;
 };
 
 /** Backup dancers of an intro; `skins` are skin paths, one per dancer. */

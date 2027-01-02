@@ -131,6 +131,14 @@ test('music and backdrop are kept, and only when they make sense', async () => {
   assert.equal((await post('/delete', { id: 'with-music' })).status, 200);
 });
 
+test('how the camera moves is kept, and only ways it knows', async () => {
+  const camera = [{ t: 0, yaw: 10 }, { t: 1, yaw: 40, ease: 'bouncy', through: true }, { t: 2, yaw: 0, ease: 'cut' }];
+  const shared = { id: 'sweeping', label: 'Sweeping', steps: [step], camera };
+  assert.deepEqual((await (await post('', shared)).json()).intro, shared);
+  for (const bad of [{ ease: 'wobbly' }, { through: 'yes' }]) assert.equal((await post('', { ...shared, camera: [{ t: 0, ...bad }] })).status, 400);
+  assert.equal((await post('/delete', { id: 'sweeping' })).status, 200);
+});
+
 test('only wardrobe skins are served and recorded', async () => {
   assert.deepEqual(Buffer.from(await (await fetch(`${base}/skins/blush-skin.png`)).arrayBuffer()), skin(1));
   assert.equal((await fetch(`${base}/skins/..%2Fsecret.png`)).status, 404);

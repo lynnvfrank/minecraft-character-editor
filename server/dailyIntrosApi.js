@@ -58,8 +58,11 @@ function isStep(s) {
   );
 }
 
+/** The ways a camera moves, as in src/domain/dailyIntro.ts. */
+const CAMERA_EASES = ['smooth', 'snappy', 'slow-start', 'slow-finish', 'bouncy', 'cut'];
 const isCameraKey = (k) =>
-  k && num(k.t, 0, 600) && optional(k.yaw, -3600, 3600) && optional(k.zoom, 0.1, 10) && optional(k.lookY, -10, 10) && optional(k.height, -20, 20);
+  k && (k.ease === undefined || CAMERA_EASES.includes(k.ease)) && (k.through === undefined || typeof k.through === 'boolean') &&
+  num(k.t, 0, 600) && optional(k.yaw, -3600, 3600) && optional(k.zoom, 0.1, 10) && optional(k.lookY, -10, 10) && optional(k.height, -20, 20);
 
 const isDancers = (d) =>
   d && [1, 2].includes(d.count) && FORMATIONS.includes(d.formation) && num(d.offsetSec, 0, 0.5) && optional(d.enterSec, 0, 600) && optional(d.leaveSec, 0, 600) && d.skins?.length === d.count &&
@@ -92,7 +95,7 @@ function cleanIntro(raw) {
         ? { type: 'blend', layers: s.layers.map((l) => pick(l, ['name', 'weight', 'timeScale', 'at'])), duration: s.duration }
         : pick(s, ['type', 'name', 'duration'])
     ),
-    ...(camera?.length ? { camera: camera.map((k) => pick(k, ['t', 'yaw', 'zoom', 'lookY', 'height'])) } : {}),
+    ...(camera?.length ? { camera: camera.map((k) => pick(k, ['t', 'yaw', 'zoom', 'lookY', 'height', 'ease', 'through'])) } : {}),
     ...(dancers ? { dancers: pick(dancers, ['count', 'formation', 'offsetSec', 'enterSec', 'leaveSec', 'skins']) } : {}),
     ...(music ? { music: pick(music, ['groove', 'bpm', 'bounce']) } : {}),
     ...(backdrop ? { backdrop: pick(backdrop, ['id', 'color', 'floor']) } : {}),

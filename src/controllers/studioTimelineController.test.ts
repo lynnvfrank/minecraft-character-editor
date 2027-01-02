@@ -131,6 +131,18 @@ test('shots can be dragged past each other and snap to steps', () => {
   assert.deepEqual(intro.camera.map((k) => k.t), [0, 2]);
 });
 
+test('a shot keeps its feel when it moves, and undo takes it back', () => {
+  const { timeline, intro } = setup();
+  timeline.selectShot(0);
+  timeline.setShotFeel({ ease: 'snappy' });
+  timeline.setShotFeel({ through: true });
+  timeline.setShotTime(2.5);
+  assert.deepEqual(intro.camera.map((k) => [k.t, k.ease, k.through]), [[2, undefined, undefined], [2.5, 'snappy', true]]);
+  timeline.undo();
+  timeline.undo();
+  assert.deepEqual([intro.camera[0]!.ease, intro.camera[0]!.through], ['snappy', undefined]);
+});
+
 test('split selects the second half; remove takes it out', () => {
   const { timeline, durations } = setup();
   timeline.scrub(2);
