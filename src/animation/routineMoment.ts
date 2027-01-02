@@ -3,6 +3,7 @@
  * jumps straight to any time, and backup dancers with a delay look a little way back.
  */
 import type { ResolvedLayer } from './studioMix';
+import { danceTimeAt, type SlowMoment } from './slowMotion';
 import { ROUTINE_FADE_SEC, routineWeightsAt, stepAtTime, totalDuration, type RoutineStep } from './studioRoutine';
 
 export type RoutineMoment = {
@@ -26,7 +27,8 @@ export function routineMomentAt(
   steps: readonly RoutineStep[],
   t: number,
   clipLength: (name: string) => number,
-  rest: Map<string, ResolvedLayer> = new Map()
+  rest: Map<string, ResolvedLayer> = new Map(),
+  slow: readonly SlowMoment[] = []
 ): RoutineMoment {
   const total = totalDuration(steps);
   if (!(total > 0)) return { weights: new Map(), times: new Map() };
@@ -40,13 +42,14 @@ export function routineMomentAt(
     if (step?.type !== 'blend') return;
     for (const l of step.layers) if (l.at != null && times.has(l.name)) times.set(l.name, Math.min(l.at, clipLength(l.name)));
   };
-  const advance = (sec: number) => {
+  const advance = (from: number, to: number) => {
+    const sec = slow.length ? danceTimeAt(slow, to) - danceTimeAt(slow, from) : to - from;
     for (const [name, r] of weights) times.set(name, wrap(times.get(name)! + sec * r.timeScale, clipLength(name)));
   };
 
   if (end <= 0) {
     arrive(0, steps[0]!);
-    advance(end);
+    advance(0, end);
     return { weights, times };
   }
   let start = 0;
@@ -58,11 +61,11 @@ export function routineMomentAt(
     arrive(at, step);
     while (fadeEnd - at > 1e-6) {
       const next = Math.min(at + TICK_SEC, fadeEnd);
-      advance(next - at);
+      advance(at, next);
       at = next;
       if (stepAtTime(steps, at) && at < start + step.duration) arrive(at, null);
     }
-    advance(stop - at);
+    advance(at, stop);
     start += step.duration;
   }
   weights = routineWeightsAt(steps, end, rest);

@@ -64,6 +64,10 @@ const isCameraKey = (k) =>
   k && (k.ease === undefined || CAMERA_EASES.includes(k.ease)) && (k.through === undefined || typeof k.through === 'boolean') &&
   num(k.t, 0, 600) && optional(k.yaw, -3600, 3600) && optional(k.zoom, 0.1, 10) && optional(k.lookY, -10, 10) && optional(k.height, -20, 20);
 
+const isSlow = (m) => m && num(m.at, 0, 600) && num(m.length, 0.1, 60) && num(m.speed, 0.05, 1);
+/** In order, and none of them overlap. */
+const isSlowList = (slow) => list(slow, 20, isSlow) && slow.every((m, i) => i === 0 || m.at >= slow[i - 1].at + slow[i - 1].length - 1e-6);
+
 const isDancers = (d) =>
   d && [1, 2].includes(d.count) && FORMATIONS.includes(d.formation) && num(d.offsetSec, 0, 0.5) && optional(d.enterSec, 0, 600) && optional(d.leaveSec, 0, 600) && d.skins?.length === d.count &&
   list(d.skins, 2, (s) => SKIN_PATH.test(s));
@@ -76,12 +80,13 @@ const isBackdrop = (b) =>
 /** Only the known fields of a valid intro, or null. */
 function cleanIntro(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  const { id, label, outfit, steps, camera, dancers, music, backdrop } = raw;
+  const { id, label, outfit, steps, camera, slow, dancers, music, backdrop } = raw;
   if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(id)) return null;
   if (typeof label !== 'string' || !label.trim() || label.length > 80) return null;
   if (outfit !== undefined && (typeof outfit !== 'string' || !NAME.test(outfit))) return null;
   if (!list(steps, 40, isStep) || !steps.some((s) => s.type !== 'pause')) return null;
   if (camera !== undefined && !list(camera, 60, isCameraKey)) return null;
+  if (slow !== undefined && !isSlowList(slow)) return null;
   if (dancers !== undefined && !isDancers(dancers)) return null;
   if (music !== undefined && !isMusic(music)) return null;
   if (backdrop !== undefined && !isBackdrop(backdrop)) return null;
@@ -96,6 +101,7 @@ function cleanIntro(raw) {
         : pick(s, ['type', 'name', 'duration'])
     ),
     ...(camera?.length ? { camera: camera.map((k) => pick(k, ['t', 'yaw', 'zoom', 'lookY', 'height', 'ease', 'through'])) } : {}),
+    ...(slow?.length ? { slow: slow.map((m) => pick(m, ['at', 'length', 'speed'])) } : {}),
     ...(dancers ? { dancers: pick(dancers, ['count', 'formation', 'offsetSec', 'enterSec', 'leaveSec', 'skins']) } : {}),
     ...(music ? { music: pick(music, ['groove', 'bpm', 'bounce']) } : {}),
     ...(backdrop ? { backdrop: pick(backdrop, ['id', 'color', 'floor']) } : {}),
@@ -207,12 +213,12 @@ function createDailyIntrosHandler(root, { paths = defaultPaths, record = runReco
     if (files.includes(null)) throw new Refusal(404, 'One of the skins is missing');
     const [skinFile, ...dancerFiles] = files;
     const armModel = body.armModel === 'classic' ? 'classic' : 'slim';
-    const { steps, camera = [], dancers, music, backdrop } = intro;
+    const { steps, camera = [], slow, dancers, music, backdrop } = intro;
     const work = fs.mkdtempSync(path.join(os.tmpdir(), 'intro-export-'));
     try {
       const out = path.join(work, 'clip.intro');
       const job = path.join(work, 'job.json');
-      const source = { type: SOURCE_TYPE, name: intro.label, armModel, steps, camera, ...(dancers ? { dancers } : {}), ...(music ? { music } : {}), ...(backdrop ? { backdrop } : {}) };
+      const source = { type: SOURCE_TYPE, name: intro.label, armModel, steps, camera, ...(slow ? { slow } : {}), ...(dancers ? { dancers } : {}), ...(music ? { music } : {}), ...(backdrop ? { backdrop } : {}) };
       fs.writeFileSync(job, JSON.stringify({ out, label, armModel, skinFile, dancerFiles, source }));
       await recordAlone(['--job', job]);
       return fs.readFileSync(out);
@@ -230,6 +236,7 @@ function createDailyIntrosHandler(root, { paths = defaultPaths, record = runReco
       outfit: 'opened',
       steps: source.steps,
       camera: source.camera,
+      slow: source.slow,
       ...(source.dancers ? { dancers: { ...source.dancers, skins: placeholders } } : {}),
       music: source.music,
       backdrop: source.backdrop,

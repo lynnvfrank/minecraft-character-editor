@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSubscribable } from '../lib/subscribable';
 import type { RoutineStep } from '../animation/studioRoutine';
-import type { IntroCameraKey, IntroScenery } from '../domain/dailyIntro';
+import type { IntroCameraKey, IntroScenery, SlowMoment } from '../domain/dailyIntro';
 import type { GroupDanceSettings } from '../domain/groupDance';
 import { createStudioTimelineController } from './studioTimelineController';
 
@@ -18,7 +18,7 @@ function setup(opts: { bpm?: number } = {}) {
   let selected: number | null = null;
   let stage: { routineTime: number | null; routineHeld: boolean } = { routineTime: null, routineHeld: false };
   let dancers: GroupDanceSettings = { count: 1, formation: 'line', offsetSec: 0 };
-  const intro = { camera: [{ t: 0 }, { t: 2 }] as readonly IntroCameraKey[], cast: [null] as readonly (string | null)[], busy: null as string | null, stageSerial: 0 };
+  const intro = { camera: [{ t: 0 }, { t: 2 }] as readonly IntroCameraKey[], slow: [] as readonly SlowMoment[], cast: [null] as readonly (string | null)[], busy: null as string | null, stageSerial: 0 };
   const musicSlice = createSubscribable();
   const music = { on: false, playing: false };
   const scenerySlice = createSubscribable();
@@ -62,6 +62,7 @@ function setup(opts: { bpm?: number } = {}) {
       lookAtShot: () => {},
       addShot: (t) => ((intro.camera = [...intro.camera, { t }].sort((a, b) => a.t - b.t)), introSlice.notify()),
       setShotFromView: () => {},
+      setSlow: (slow) => ((intro.slow = slow), introSlice.notify()),
       setShotsAndCast: (next) => (Object.assign(intro, next), introSlice.notify()),
     },
     music: {
@@ -141,6 +142,47 @@ test('a shot keeps its feel when it moves, and undo takes it back', () => {
   timeline.undo();
   timeline.undo();
   assert.deepEqual([intro.camera[0]!.ease, intro.camera[0]!.through], ['snappy', undefined]);
+});
+
+test('slowing down makes the move longer, as one edit, and removing it puts that back', () => {
+  const { timeline, intro, durations } = setup();
+  timeline.scrub(2);
+  timeline.addSlow();
+  assert.deepEqual(intro.slow, [{ at: 1.75, length: 1, speed: 0.35 }]);
+  assert.equal(timeline.getSnapshot().focus, 'slow');
+  const [a, b, c] = durations();
+  assert.ok(a === 1 && b! > 2.4 && b! < 2.7 && c === 1, String(durations()));
+  timeline.addSlow(); // the playhead is in it, so that one is chosen
+  assert.equal(intro.slow.length, 1);
+  timeline.setSlow({ speed: 0.15 });
+  assert.ok(durations()[1]! > b!);
+  timeline.removeSelected();
+  assert.deepEqual([intro.slow, durations()], [[], [1, 2, 1]]);
+  assert.equal(timeline.getSnapshot().focus, null);
+  timeline.undo();
+  timeline.undo();
+  assert.deepEqual([intro.slow.length, durations()[1]], [1, b]);
+  timeline.undo();
+  assert.deepEqual([intro.slow, durations()], [[], [1, 2, 1]]);
+  assert.equal(timeline.getSnapshot().canUndo, false);
+});
+
+test('slow moments can be dragged, but not onto each other', () => {
+  const { timeline, intro, durations } = setup();
+  timeline.scrub(0.5);
+  timeline.addSlow();
+  timeline.scrub(3);
+  timeline.addSlow();
+  const [first, second] = intro.slow;
+  const before = durations();
+  timeline.beginGesture();
+  timeline.dragSlow(0, 'end', 9, 0);
+  assert.equal(intro.slow[0]!.at + intro.slow[0]!.length, second!.at);
+  timeline.dragSlow(0, 'start', 9, 0);
+  assert.ok(Math.abs(intro.slow[0]!.length - 0.3) < 1e-9);
+  timeline.dragSlow(0, 'both', first!.at, 0);
+  timeline.endGesture();
+  assert.deepEqual([intro.slow[0], durations()], [first, before]);
 });
 
 test('split selects the second half; remove takes it out', () => {

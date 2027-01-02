@@ -139,6 +139,14 @@ test('how the camera moves is kept, and only ways it knows', async () => {
   assert.equal((await post('/delete', { id: 'sweeping' })).status, 200);
 });
 
+test('slow moments are kept when they are in order and apart', async () => {
+  const slow = [{ at: 0.5, length: 1, speed: 0.35 }, { at: 1.5, length: 0.5, speed: 0.15 }];
+  const shared = { id: 'slowly', label: 'Slowly', steps: [step], slow };
+  assert.deepEqual((await (await post('', shared)).json()).intro, shared);
+  for (const bad of [[...slow].reverse(), [{ at: 0, length: 1, speed: 0 }], [slow[0], slow[0]]]) assert.equal((await post('', { ...shared, slow: bad })).status, 400);
+  assert.equal((await post('/delete', { id: 'slowly' })).status, 200);
+});
+
 test('only wardrobe skins are served and recorded', async () => {
   assert.deepEqual(Buffer.from(await (await fetch(`${base}/skins/blush-skin.png`)).arrayBuffer()), skin(1));
   assert.equal((await fetch(`${base}/skins/..%2Fsecret.png`)).status, 404);

@@ -18,6 +18,7 @@ import {
   relabelIntro,
   type DailyIntro,
   type IntroCameraKey,
+  type SlowMoment,
   type IntroClip,
   type IntroExport,
   type IntroLists,
@@ -86,6 +87,7 @@ export type IntroStudioSnapshot = {
   /** Skin the lead was dressed in here, or null before that. */
   skinPath: string | null;
   camera: readonly IntroCameraKey[];
+  slow: readonly SlowMoment[];
   useCamera: boolean;
   dancers: GroupDanceSettings;
   cast: readonly (string | null)[];
@@ -119,6 +121,7 @@ export function createIntroStudioController(deps: IntroStudioDeps) {
   let skinPath: string | null = null;
   let armModel: ArmModel = 'slim';
   let camera: (IntroCameraKey & Shot)[] = [];
+  let slow: readonly SlowMoment[] = [];
   let useCamera = true;
   let cast: (string | null)[] = [];
   let dirty = false;
@@ -197,6 +200,7 @@ export function createIntroStudioController(deps: IntroStudioDeps) {
       label = intro.label;
       shared = !intro.outfit;
       camera = fillShots(intro.camera ?? []);
+      slow = intro.slow ?? [];
       cast = [...(intro.dancers?.skins ?? [])];
       deps.dancers.setSettings({ ...WHOLE_DANCE, ...(intro.dancers ?? { count: 0 }) });
       // Before the steps: with Snap to beat on, a new tempo stretches the steps that are there.
@@ -235,7 +239,7 @@ export function createIntroStudioController(deps: IntroStudioDeps) {
   }
 
   /** What is on stage, as an intro is saved. */
-  function onStage(fallbackLabel: string): Pick<DailyIntro, 'label' | 'steps' | 'camera' | 'dancers' | 'music' | 'backdrop'> {
+  function onStage(fallbackLabel: string): Pick<DailyIntro, 'label' | 'steps' | 'camera' | 'slow' | 'dancers' | 'music' | 'backdrop'> {
     const settings = deps.dancers.getSettings();
     const skins = Array.from({ length: settings.count }, (_, i) => cast[i] ?? deps.dancers.skins()[i]);
     if (skins.some((s) => !s || !outfitNameOf(s))) throw new Error('the backup dancers are still loading');
@@ -243,6 +247,7 @@ export function createIntroStudioController(deps: IntroStudioDeps) {
       label: label.trim() || fallbackLabel,
       steps: toSavedSteps(deps.routine.get()),
       ...(camera.length ? { camera } : {}),
+      ...(slow.length ? { slow: [...slow] } : {}),
       ...(settings.count > 0 ? { dancers: { ...settings, skins: skins as string[] } } : {}),
       ...deps.scenery.get(),
     };
@@ -263,6 +268,7 @@ export function createIntroStudioController(deps: IntroStudioDeps) {
       label,
       skinPath,
       camera,
+      slow,
       useCamera,
       dancers: deps.dancers.getSettings(),
       cast,
@@ -424,6 +430,10 @@ export function createIntroStudioController(deps: IntroStudioDeps) {
       return { keys: camera, center: center() };
     },
 
+    setSlow(next: readonly SlowMoment[]): void {
+      slow = next;
+      edited();
+    },
     /** Put earlier camera moves and dancers' skins back (undo), or move shots on the timeline. */
     setShotsAndCast(next: { camera: readonly IntroCameraKey[]; cast: readonly (string | null)[] }): void {
       camera = fillShots(next.camera);

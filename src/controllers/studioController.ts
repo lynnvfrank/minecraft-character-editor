@@ -18,6 +18,7 @@ import {
   type StudioMix,
 } from '../animation/studioMix';
 import { routineWeightsAt, stepAtTime, totalDuration, type RoutineStep } from '../animation/studioRoutine';
+import { atDanceSpeed, danceSpeedAt, type SlowMoment } from '../animation/slowMotion';
 import { routineMomentAt, type RoutineMoment } from '../animation/routineMoment';
 import { applyClipWeights, seekStepClips } from '../animation/clipWeights';
 import { INTRO_FOV, shotAt, shotFromView, shotPose, type Shot } from '../animation/introCamera';
@@ -54,6 +55,8 @@ export type RoutinePlayOptions = {
   from?: number;
   /** Camera moves to play along, around a point on stage; the user's view comes back afterwards. */
   camera?: { keys: readonly IntroCameraKey[]; center: StageOffset } | null;
+  /** Where the dance runs slower. */
+  slow?: readonly SlowMoment[];
   /** Stand still where it stops or ends, for the timeline, instead of going back to the live mix. */
   thenHold?: boolean;
 };
@@ -80,6 +83,7 @@ export function createStudioController(deps: StudioControllerDeps) {
     /** Step whose clips were last sent to their starting points. */
     seekedStep: number | null;
     camera: RoutinePlayOptions['camera'];
+    slow: readonly SlowMoment[];
     thenHold: boolean;
     held: boolean;
     /** The clips have been put where they belong at `time`; from there the mixer runs them. */
@@ -142,14 +146,14 @@ export function createStudioController(deps: StudioControllerDeps) {
   /** The routine on screen, `offset` seconds from where it is now. */
   function momentNear(offset: number): RoutineMoment | null {
     if (!routine || routine.time < 0) return null;
-    return routineMomentAt(routine.steps, routine.time + offset, clipLength, restWeights());
+    return routineMomentAt(routine.steps, routine.time + offset, clipLength, restWeights(), routine.slow);
   }
 
   /** Put every clip of the lead exactly where the routine has it now. */
   function placeClips(actions: Record<string, THREE.AnimationAction>): void {
     const moment = momentNear(0);
     if (!routine || !moment) return;
-    applied = routine.held ? new Map([...moment.weights].map(([k, w]) => [k, { ...w, timeScale: 0 }])) : moment.weights;
+    applied = routine.held ? new Map([...moment.weights].map(([k, w]) => [k, { ...w, timeScale: 0 }])) : atDanceSpeed(moment.weights, danceSpeedAt(routine.slow, routine.time));
     applyClipWeights(actions, applied);
     for (const [name, time] of moment.times) if (actions[name]) actions[name]!.time = time;
     routine.seekedStep = stepAtTime(routine.steps, routine.time)?.index ?? null;
@@ -157,13 +161,13 @@ export function createStudioController(deps: StudioControllerDeps) {
   }
 
   /** Stand still at a moment of a routine, looking through its camera moves when they are given. */
-  function hold(steps: readonly RoutineStep[], t: number, camera: RoutinePlayOptions['camera']): void {
+  function hold(steps: readonly RoutineStep[], t: number, camera: RoutinePlayOptions['camera'], slow: readonly SlowMoment[]): void {
     const total = totalDuration(steps);
     // Coming from camera moves: keep the view, but with the user's own lens.
     const ctx = deps.getSceneContext();
     if (viewBefore && ctx) setLens(ctx.camera, viewBefore.fov);
     viewBefore = null;
-    routine = { steps, time: clamp(t, 0, total), total, startAt: null, seekedStep: null, camera, thenHold: true, held: true, placed: false };
+    routine = { steps, time: clamp(t, 0, total), total, startAt: null, seekedStep: null, camera, slow, thenHold: true, held: true, placed: false };
     apply();
     if (camera) lookThroughShot(camera.keys, routine.time, camera.center);
   }
@@ -180,7 +184,7 @@ export function createStudioController(deps: StudioControllerDeps) {
   }
 
   function apply(): void {
-    applied = routine && routine.time >= 0 ? routineWeightsAt(routine.steps, routine.time, restWeights()) : resolveMixWeights(mix);
+    applied = routine && routine.time >= 0 ? atDanceSpeed(routineWeightsAt(routine.steps, routine.time, restWeights()), danceSpeedAt(routine.slow, routine.time)) : resolveMixWeights(mix);
     // Nothing to play: idle, or the character would freeze in its bind pose.
     if (applied.size === 0) applied = restWeights();
     const char = deps.getCharacter();
@@ -270,7 +274,7 @@ export function createStudioController(deps: StudioControllerDeps) {
         routine.time =
           routine.startAt != null ? (performance.now() - routine.startAt) / 1000 : routine.time + Math.min(delta, 0.1);
         if (routine.time >= routine.total) {
-          if (routine.thenHold) return hold(routine.steps, routine.total, routine.camera);
+          if (routine.thenHold) return hold(routine.steps, routine.total, routine.camera, routine.slow);
           endRoutine(); // finished: back to the live mix
         }
         apply();
@@ -318,6 +322,7 @@ export function createStudioController(deps: StudioControllerDeps) {
         startAt,
         seekedStep: null,
         camera: options.camera,
+        slow: options.slow ?? [],
         thenHold: !!options.thenHold,
         held: false,
         placed: false,
@@ -327,9 +332,9 @@ export function createStudioController(deps: StudioControllerDeps) {
       return true;
     },
     /** Show a routine standing still at `t`, on the lead and the backup dancers. */
-    holdRoutine(steps: readonly RoutineStep[], t: number, camera: RoutinePlayOptions['camera'] = null): boolean {
+    holdRoutine(steps: readonly RoutineStep[], t: number, camera: RoutinePlayOptions['camera'] = null, slow: readonly SlowMoment[] = []): boolean {
       if (!active || totalDuration(steps) <= 0) return false;
-      hold(steps, t, camera);
+      hold(steps, t, camera, slow);
       return true;
     },
     /** Weights and clip times of the routine on screen `offset` seconds from now; null without one. */
@@ -338,7 +343,7 @@ export function createStudioController(deps: StudioControllerDeps) {
     /** End the preview: hand back to the live mix, or stand still if it was played that way. */
     stopRoutine(): void {
       if (!routine) return;
-      if (routine.thenHold && !routine.held) return hold(routine.steps, Math.max(0, routine.time), routine.camera);
+      if (routine.thenHold && !routine.held) return hold(routine.steps, Math.max(0, routine.time), routine.camera, routine.slow);
       endRoutine();
       apply();
     },
