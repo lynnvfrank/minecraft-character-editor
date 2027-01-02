@@ -12,7 +12,8 @@ import { mixSteps, moveStepTo, snapTime, splitStep, splittableStep, stepEdges } 
 import { MIN_DANCER_STAY_SEC, WHOLE_DANCE, type GroupDanceSettings } from '../domain/groupDance';
 import type { StudioFocus } from '../lib/studioSections';
 import type { Shot } from '../animation/introCamera';
-import type { IntroCameraKey, IntroScenery } from '../domain/dailyIntro';
+import { keepMovesWhole, MAX_SLOW_SEC, MIN_SLOW_SEC, placeForSlow } from '../animation/slowMotion';
+import type { IntroCameraKey, IntroScenery, SlowMoment } from '../domain/dailyIntro';
 import type { RoutinePlayOptions } from './studioController';
 
 export type StudioTimelineDeps = {
@@ -20,7 +21,7 @@ export type StudioTimelineDeps = {
     getSnapshot: () => { routineTime: number | null; routineHeld: boolean };
     subscribe: (listener: () => void) => Unsubscribe;
     playRoutine: (steps: readonly RoutineStep[], startAtMs: null, options: RoutinePlayOptions) => boolean;
-    holdRoutine: (steps: readonly RoutineStep[], t: number, camera?: RoutinePlayOptions['camera']) => boolean;
+    holdRoutine: (steps: readonly RoutineStep[], t: number, camera?: RoutinePlayOptions['camera'], slow?: readonly SlowMoment[]) => boolean;
     stopRoutine: () => void;
     clipLength: (name: string) => number;
   };
@@ -40,12 +41,13 @@ export type StudioTimelineDeps = {
   };
   /** The intro editor, where there is one. */
   intros: {
-    getSnapshot: () => { camera: readonly IntroCameraKey[]; cast: readonly (string | null)[]; busy: unknown; stageSerial: number };
+    getSnapshot: () => { camera: readonly IntroCameraKey[]; slow: readonly SlowMoment[]; cast: readonly (string | null)[]; busy: unknown; stageSerial: number };
     subscribe: (listener: () => void) => Unsubscribe;
     playbackCamera: () => RoutinePlayOptions['camera'];
     lookAtShot: (index: number) => void;
     addShot: (at: number, shot?: Shot) => void;
     setShotFromView: (index: number) => void;
+    setSlow: (slow: readonly SlowMoment[]) => void;
     setShotsAndCast: (next: { camera: readonly IntroCameraKey[]; cast: readonly (string | null)[] }) => void;
   } | null;
   /** The studio's music; on the timeline it plays along with the dance. */
@@ -68,6 +70,9 @@ export type StudioTimelineSnapshot = {
   /** Null where there is no intro editor. */
   shots: readonly IntroCameraKey[] | null;
   selectedShot: number | null;
+  /** Parts where the dance runs slower; null where there is no intro editor. */
+  slow: readonly SlowMoment[] | null;
+  selectedSlow: number | null;
   /** What the right panel is about. */
   focus: StudioFocus | null;
   music: boolean;
@@ -83,7 +88,7 @@ export type StudioTimelineSnapshot = {
   canRedo: boolean;
 };
 
-type Edited = { steps: readonly RoutineStep[]; camera: readonly IntroCameraKey[]; dancers: GroupDanceSettings; cast: readonly (string | null)[]; scenery: IntroScenery };
+type Edited = { steps: readonly RoutineStep[]; camera: readonly IntroCameraKey[]; slow: readonly SlowMoment[]; dancers: GroupDanceSettings; cast: readonly (string | null)[]; scenery: IntroScenery };
 
 /** One recorded frame. */
 export const FRAME_SEC = 1 / 16;
@@ -91,6 +96,11 @@ export const FRAME_SEC = 1 / 16;
 const SLIDE_MS = 800;
 const AT_END_SEC = 0.02;
 const NO_SHOTS: readonly IntroCameraKey[] = [];
+const NO_SLOW: readonly SlowMoment[] = [];
+/** How slow a new slow moment is. */
+const SLOW_SPEED = 0.35;
+/** Lead-in when a slow moment is played on its own. */
+const WATCH_BEFORE_SEC = 0.7;
 const NO_CAST: readonly null[] = [];
 
 export function createStudioTimelineController(deps: StudioTimelineDeps) {
@@ -98,6 +108,8 @@ export function createStudioTimelineController(deps: StudioTimelineDeps) {
   const slice = createSubscribable();
   let time = 0;
   let selectedShot: number | null = null;
+  /** The slow moment that is chosen while `track` is 'slow'. */
+  let slowIndex = 0;
   /** A whole track that is chosen, rather than something on one. */
   let track: Exclude<StudioFocus, 'move'> | null = null;
   /** The music was started by playing the dance, so it ends with it. */
@@ -105,15 +117,18 @@ export function createStudioTimelineController(deps: StudioTimelineDeps) {
   /** Set while undo puts things back, so that doesn't count as an edit. */
   let restoring = false;
   /** Set during a drag, which counts as one edit. */
-  let gesture: { steps: readonly RoutineStep[]; camera: readonly IntroCameraKey[]; shot: number | null } | null = null;
+  let gesture: { steps: readonly RoutineStep[]; camera: readonly IntroCameraKey[]; slow: readonly SlowMoment[]; shot: number | null } | null = null;
   let wasBusy = false;
   /** When the last edit was made, if it was to the music or backdrop. */
   let sceneryAt = -Infinity;
   let stageSerial = intros?.getSnapshot().stageSerial ?? 0;
 
+  const slowNow = () => intros?.getSnapshot().slow ?? NO_SLOW;
+  const holdAt = (t: number, camera: RoutinePlayOptions['camera'] = null) => studio.holdRoutine(routine.get(), t, camera, slowNow());
+
   function read(): Edited {
     const s = intros?.getSnapshot();
-    return { steps: routine.get(), camera: s?.camera ?? NO_SHOTS, dancers: dancers.get(), cast: s?.cast ?? NO_CAST, scenery: scenery.get() };
+    return { steps: routine.get(), camera: s?.camera ?? NO_SHOTS, slow: slowNow(), dancers: dancers.get(), cast: s?.cast ?? NO_CAST, scenery: scenery.get() };
   }
   const history = createUndoHistory<Edited>(read());
   const same = (a: Edited, b: Edited) => JSON.stringify(a) === JSON.stringify(b);
@@ -125,7 +140,7 @@ export function createStudioTimelineController(deps: StudioTimelineDeps) {
   function holdAgain(): void {
     if (!held()) return;
     time = Math.min(time, total());
-    if (!studio.holdRoutine(routine.get(), time)) studio.stopRoutine();
+    if (!holdAt(time)) studio.stopRoutine();
   }
 
   function commit(): void {
@@ -160,6 +175,7 @@ export function createStudioTimelineController(deps: StudioTimelineDeps) {
     } else if (!gesture) commit();
     if (selectedShot !== null && selectedShot >= (s?.camera.length ?? 0)) selectedShot = null;
     if (track === 'dancers' && dancers.get().count === 0) track = null;
+    if (track === 'slow' && !slowNow()[slowIndex]) track = null;
     slice.notify();
   }
   routine.subscribe(() => {
@@ -194,7 +210,7 @@ export function createStudioTimelineController(deps: StudioTimelineDeps) {
   /** Move the playhead and show that moment, camera included. */
   function scrub(t: number): void {
     time = Math.min(Math.max(0, Number.isFinite(t) ? t : 0), total());
-    studio.holdRoutine(routine.get(), time, intros?.playbackCamera());
+    holdAt(time, intros?.playbackCamera());
     slice.notify();
   }
 
@@ -204,12 +220,14 @@ export function createStudioTimelineController(deps: StudioTimelineDeps) {
     try {
       scenery.set(to.scenery); // first: with Snap to beat on, a new tempo stretches the steps
       dancers.set({ ...WHOLE_DANCE, ...to.dancers });
+      intros?.setSlow(to.slow);
       routine.set(to.steps, routine.selected());
       intros?.setShotsAndCast({ camera: to.camera, cast: to.cast });
     } finally {
       restoring = false;
     }
     selectedShot = null;
+    if (track === 'slow' && !slowNow()[slowIndex]) track = null;
     sceneryAt = -Infinity;
     history.replace(read());
     slice.notify();
@@ -225,6 +243,53 @@ export function createStudioTimelineController(deps: StudioTimelineDeps) {
     slice.notify();
   }
 
+  function beginGesture(shot: number | null = null): void {
+    gesture = { steps: routine.get(), camera: intros?.getSnapshot().camera ?? NO_SHOTS, slow: slowNow(), shot };
+    if (shot !== null) selectedShot = shot;
+    if (playing()) holdAt(time);
+  }
+  function endGesture(): void {
+    if (!gesture) return;
+    gesture = null;
+    commit();
+    slice.notify();
+  }
+
+  /** Change the slow moments within a gesture; moves grow or shrink with them, so they still finish. */
+  function applySlow(slow: readonly SlowMoment[]): void {
+    if (!gesture || !intros) return;
+    intros.setSlow(slow);
+    routine.set(keepMovesWhole(gesture.steps, gesture.slow, slow), routine.selected());
+  }
+  function changeSlow(slow: readonly SlowMoment[]): void {
+    beginGesture();
+    applySlow(slow);
+    endGesture();
+  }
+  /** One slow moment with other times, kept clear of the ones beside it. */
+  function fitSlow(slow: readonly SlowMoment[], index: number, next: SlowMoment, edge: 'start' | 'end' | 'both'): SlowMoment {
+    const before = slow[index - 1];
+    const from = before ? before.at + before.length : 0;
+    const to = slow[index + 1]?.at ?? Infinity;
+    const end = next.at + next.length;
+    const r = (v: number) => Math.round(v * 1000) / 1000;
+    if (edge === 'start') {
+      const at = Math.min(Math.max(from, next.at, end - MAX_SLOW_SEC), end - MIN_SLOW_SEC);
+      return { ...next, at: r(at), length: r(end - at) };
+    }
+    const length = Math.min(Math.max(MIN_SLOW_SEC, next.length), MAX_SLOW_SEC, to - from);
+    const room = edge === 'end' ? Math.min(length, to - next.at) : length;
+    const last = Math.min(to - room, Math.max(0, total() - MIN_SLOW_SEC));
+    return { ...next, at: r(Math.max(from, Math.min(next.at, last))), length: r(room) };
+  }
+  function selectSlow(index: number): void {
+    if (!slowNow()[index]) return;
+    selectedShot = null;
+    track = 'slow';
+    slowIndex = index;
+    slice.notify();
+  }
+
   return {
     subscribe: (listener: () => void): Unsubscribe => slice.subscribe(listener),
     getSnapshot(): StudioTimelineSnapshot {
@@ -235,6 +300,8 @@ export function createStudioTimelineController(deps: StudioTimelineDeps) {
         selectedStep: routine.selected(),
         shots: s?.camera ?? null,
         selectedShot,
+        slow: s?.slow ?? null,
+        selectedSlow: track === 'slow' && selectedShot === null ? slowIndex : null,
         focus: selectedShot !== null ? 'camera' : (track ?? (routine.selected() !== null ? 'move' : null)),
         music: music.isOn(),
         dancers: dancers.get(),
@@ -252,11 +319,11 @@ export function createStudioTimelineController(deps: StudioTimelineDeps) {
     /** Play on from the playhead, or stand still where it is now. */
     togglePlay(): void {
       if (playing()) {
-        studio.holdRoutine(routine.get(), time, intros?.playbackCamera());
+        holdAt(time, intros?.playbackCamera());
         return;
       }
       const from = time >= total() - AT_END_SEC ? 0 : time;
-      studio.playRoutine(routine.get(), null, { from, camera: intros?.playbackCamera(), thenHold: true });
+      studio.playRoutine(routine.get(), null, { from, camera: intros?.playbackCamera(), slow: slowNow(), thenHold: true });
       if (music.isOn() && playing()) {
         musicPlays = true;
         music.start();
@@ -270,11 +337,12 @@ export function createStudioTimelineController(deps: StudioTimelineDeps) {
       const at = time;
       selectedShot = track = null;
       routine.pick(index); // loads it into the sliders, which takes the stage
-      if (standing) studio.holdRoutine(routine.get(), (time = at));
+      if (standing) holdAt((time = at));
       slice.notify();
     },
     selectShot,
     selectTrack(next: Exclude<StudioFocus, 'move'>): void {
+      if (next === 'slow') return selectSlow(0);
       selectedShot = null;
       track = next;
       slice.notify();
@@ -287,17 +355,8 @@ export function createStudioTimelineController(deps: StudioTimelineDeps) {
     },
 
     /** Everything until `endGesture` is one edit. */
-    beginGesture(shot: number | null = null): void {
-      gesture = { steps: routine.get(), camera: intros?.getSnapshot().camera ?? NO_SHOTS, shot };
-      if (shot !== null) selectedShot = shot;
-      if (playing()) studio.holdRoutine(routine.get(), time);
-    },
-    endGesture(): void {
-      if (!gesture) return;
-      gesture = null;
-      commit();
-      slice.notify();
-    },
+    beginGesture,
+    endGesture,
     /** Drag a step's end to `t`; the steps after it move along. `reach` is how close things snap, in seconds. */
     trimStep(index: number, t: number, reach: number): void {
       const steps = routine.get();
@@ -339,7 +398,7 @@ export function createStudioTimelineController(deps: StudioTimelineDeps) {
 
     split(): void {
       const index = splittableStep(routine.get(), time);
-      if (index !== null) routine.set(splitStep(routine.get(), time, studio.clipLength), index + 1);
+      if (index !== null) routine.set(splitStep(routine.get(), time, studio.clipLength, slowNow()), index + 1);
     },
     /** Add a shot, or the view as one, at a time or at the playhead. */
     addShot(t: number = time, shot?: Shot, reach = 0): void {
@@ -351,9 +410,9 @@ export function createStudioTimelineController(deps: StudioTimelineDeps) {
     /** Move the selected shot to an exact time. */
     setShotTime(t: number): void {
       if (selectedShot === null || !Number.isFinite(t)) return slice.notify();
-      this.beginGesture(selectedShot);
+      beginGesture(selectedShot);
       this.moveShot(t, 0);
-      this.endGesture();
+      endGesture();
     },
     /** How the camera gets to the selected shot, and whether it stops there. */
     setShotFeel(feel: Pick<IntroCameraKey, 'ease' | 'through'>): void {
@@ -366,6 +425,43 @@ export function createStudioTimelineController(deps: StudioTimelineDeps) {
       const before = selectedShot === null ? undefined : intros?.getSnapshot().camera[selectedShot - 1];
       if (!before) return;
       scrub(before.t);
+      this.togglePlay();
+    },
+    selectSlow,
+    /** Slow the dance down around the playhead, or choose the slow moment that is there. */
+    addSlow(): void {
+      if (!intros) return;
+      const slow = slowNow();
+      const there = slow.findIndex((m) => time >= m.at && time < m.at + m.length);
+      if (there >= 0) return selectSlow(there);
+      const moment = placeForSlow(slow, time, total(), SLOW_SPEED);
+      if (!moment) return;
+      const next = [...slow, moment].sort((a, b) => a.at - b.at);
+      changeSlow(next);
+      selectSlow(next.indexOf(moment));
+    },
+    /** Drag a slow moment, or one end of it, to `t`, in a gesture. */
+    dragSlow(index: number, edge: 'start' | 'end' | 'both', t: number, reach: number): void {
+      const was = gesture?.slow[index];
+      if (!gesture || !was) return;
+      const at = Math.max(0, snapTime(t, gesture.camera.map((k) => k.t), reach));
+      const end = was.at + was.length;
+      const next = edge === 'end' ? { ...was, length: at - was.at } : { ...was, at, length: edge === 'start' ? end - at : was.length };
+      const fitted = fitSlow(gesture.slow, index, next, edge);
+      applySlow(gesture.slow.map((m, i) => (i === index ? fitted : m)));
+    },
+    /** Change the chosen slow moment. */
+    setSlow(patch: Partial<SlowMoment>): void {
+      const slow = slowNow();
+      const was = track === 'slow' ? slow[slowIndex] : undefined;
+      if (!was) return;
+      const next = fitSlow(slow, slowIndex, { ...was, ...patch }, patch.at === undefined ? 'end' : 'both');
+      changeSlow(slow.map((m, i) => (i === slowIndex ? next : m)));
+    },
+    playSlow(): void {
+      const moment = track === 'slow' ? slowNow()[slowIndex] : undefined;
+      if (!moment) return;
+      scrub(moment.at - WATCH_BEFORE_SEC);
       this.togglePlay();
     },
     /** Bring backup dancers on at `t`. */
@@ -392,6 +488,7 @@ export function createStudioTimelineController(deps: StudioTimelineDeps) {
       } else if (track) {
         if (track === 'dancers') dancers.set({ count: 0 });
         else if (track === 'music') music.setOn(false);
+        else if (track === 'slow') changeSlow(slowNow().filter((_, i) => i !== slowIndex));
         else return;
         track = null;
         slice.notify();

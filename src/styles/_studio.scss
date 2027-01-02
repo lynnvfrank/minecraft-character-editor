@@ -690,6 +690,21 @@ button.studio-timeline-name {
     }
   }
 
+  &.slow {
+    min-width: 1rem;
+    background: #bfe3ee;
+    color: #1c2130;
+    cursor: grab;
+
+    .studio-timeline-label {
+      padding-left: 0.7rem;
+    }
+
+    &.late {
+      opacity: 0.4;
+    }
+  }
+
   &.arrives {
     border-left: 0;
     clip-path: polygon(0 100%, 14px 0, 100% 0, 100% 100%);
@@ -728,7 +743,8 @@ button.studio-timeline-name {
   width: 8px;
   cursor: ew-resize;
 
-  &.enterSec {
+  &.enterSec,
+  &.start {
     left: 0;
     right: auto;
   }

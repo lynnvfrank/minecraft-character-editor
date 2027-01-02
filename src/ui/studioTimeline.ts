@@ -8,7 +8,7 @@ import { formatSeconds, stepStart, type RoutineStep } from '../animation/studioR
 import { canMixInto, dropPlace, rulerTicks, type DropPlace } from '../animation/studioTimeline';
 import { onStudioDrag, type StudioItem } from '../lib/studioDrag';
 import type { StudioFocus } from '../lib/studioSections';
-import type { IntroCameraKey } from '../domain/dailyIntro';
+import type { IntroCameraKey, SlowMoment } from '../domain/dailyIntro';
 import type { GroupDanceSettings } from '../domain/groupDance';
 
 /** What it needs from the controller (described by shape: ui can't import controllers). */
@@ -18,6 +18,8 @@ export type StudioTimelineApi = {
     selectedStep: number | null;
     shots: readonly IntroCameraKey[] | null;
     selectedShot: number | null;
+    slow: readonly SlowMoment[] | null;
+    selectedSlow: number | null;
     focus: StudioFocus | null;
     music: boolean;
     dancers: GroupDanceSettings;
@@ -44,6 +46,9 @@ export type StudioTimelineApi = {
   moveShot: (t: number, reach: number) => void;
   mixStep: (from: number, into: number) => void;
   setDancerTime: (edge: 'enterSec' | 'leaveSec', t: number, reach: number) => void;
+  addSlow: () => void;
+  selectSlow: (index: number) => void;
+  dragSlow: (index: number, edge: 'start' | 'end' | 'both', t: number, reach: number) => void;
   split: () => void;
   addShot: () => void;
   reframeShot: () => void;
@@ -79,6 +84,7 @@ type Drag =
   | { kind: 'step'; index: number; x: number; grab: number; moved: boolean; to: DropPlace }
   | { kind: 'trim'; index: number }
   | { kind: 'shot'; index: number; x: number; moved: boolean }
+  | { kind: 'slow'; index: number; edge: 'start' | 'end' | 'both'; x: number; grab: number; moved: boolean }
   | { kind: 'dancers'; edge: 'enterSec' | 'leaveSec' };
 
 export function createStudioTimeline(deps: {
@@ -115,6 +121,7 @@ export function createStudioTimeline(deps: {
   clock.id = 'studio-timeline-clock';
   const splitBtn = tool('split', 'Split', 'Cut the move at the playhead in two (S)', () => timeline.split());
   const addShotBtn = tool('add-shot', 'Add shot', 'Add the view you have now as a camera shot at the playhead', () => timeline.addShot());
+  const addSlowBtn = tool('add-slow', 'Slow down', 'Slow the dance down for a moment at the playhead', () => timeline.addSlow());
   const reframeBtn = tool('reframe', 'Use view', 'Change the selected shot to the view you have now', () => timeline.reframeShot());
   const removeBtn = tool('remove', 'Remove', 'Remove what is chosen (Delete)', () => timeline.removeSelected());
   const undoBtn = tool('undo', 'Undo', 'Undo (Ctrl+Z)', () => timeline.undo());
@@ -130,7 +137,7 @@ export function createStudioTimeline(deps: {
   foldBtn.setAttribute('aria-label', 'Timeline');
   foldBtn.setAttribute('aria-expanded', 'true');
   const bar = el('div', 'studio-timeline-bar');
-  bar.append(playBtn, clock, splitBtn, addShotBtn, reframeBtn, removeBtn, undoBtn, redoBtn, foldBtn);
+  bar.append(playBtn, clock, splitBtn, addShotBtn, addSlowBtn, reframeBtn, removeBtn, undoBtn, redoBtn, foldBtn);
 
   const names = el('div', 'studio-timeline-names');
   const scroller = el('div', 'studio-timeline-scroll');
@@ -171,7 +178,7 @@ export function createStudioTimeline(deps: {
     return b;
   }
 
-  const focusOf: Record<string, Exclude<StudioFocus, 'move'> | undefined> = { shots: 'camera', dancers: 'dancers', music: 'music', backdrop: 'backdrop' };
+  const focusOf: Record<string, Exclude<StudioFocus, 'move'> | undefined> = { shots: 'camera', slow: 'slow', dancers: 'dancers', music: 'music', backdrop: 'backdrop' };
 
   /** Something that lasts from `from` to `to` on a track of its own. */
   function trackBar(track: Exclude<StudioFocus, 'move'>, from: number, to: number, text: string, chosen: boolean): HTMLElement {
@@ -208,7 +215,7 @@ export function createStudioTimeline(deps: {
     if (!drag && room > 0) scale = Math.max(MIN_PX_PER_SEC, room / Math.max(1, span));
     const info = deps.describe();
     const cast = Array.from({ length: s.dancers.count }, (_, i) => deps.skinLabel(s.cast[i] ?? null) ?? `Backup ${i + 1}`);
-    const key = JSON.stringify([s.steps, s.selectedStep, s.shots, s.selectedShot, s.focus, s.music, s.dancers, cast, info, scale]);
+    const key = JSON.stringify([s.steps, s.selectedStep, s.shots, s.selectedShot, s.slow, s.selectedSlow, s.focus, s.music, s.dancers, cast, info, scale]);
     if (key === drawn) return;
     drawn = key;
     canvas.style.width = `${Math.floor(span * scale + END_PX)}px`;
@@ -241,6 +248,21 @@ export function createStudioTimeline(deps: {
     });
     if (!steps.length) steps.push(el('div', 'studio-timeline-start', 'Drag a move here to start your dance'));
     const all = [row('', 'ruler', ticks), row('Moves', 'steps', steps), row('Camera', 'shots', shots)];
+    if (s.slow?.length) {
+      const bars = s.slow.map((m, i) => {
+        const from = Math.min(m.at, span);
+        const b = trackBar('slow', from, Math.min(m.at + m.length, span), `Slow · ${formatSeconds(m.length)}`, i === s.selectedSlow);
+        b.dataset.slow = String(i);
+        for (const edge of ['start', 'end'] as const) {
+          const grip = el('div', `studio-timeline-edge ${edge}`);
+          grip.dataset.slowEdge = edge;
+          b.append(grip);
+        }
+        b.classList.toggle('late', m.at >= s.total);
+        return b;
+      });
+      all.push(row('Slow', 'slow', bars));
+    }
     if (s.dancers.count > 0) {
       const { enterSec = 0, leaveSec = span } = s.dancers;
       const friends = trackBar('dancers', enterSec, Math.min(span, leaveSec), cast.join(' + '), s.focus === 'dancers');
@@ -273,6 +295,8 @@ export function createStudioTimeline(deps: {
     splitBtn.disabled = !s.canSplit;
     addShotBtn.hidden = !s.shots;
     addShotBtn.disabled = none;
+    addSlowBtn.hidden = !s.slow;
+    addSlowBtn.disabled = none;
     reframeBtn.hidden = s.selectedShot === null;
     removeBtn.disabled = s.focus === null || s.focus === 'backdrop' || (s.focus === 'camera' && s.selectedShot === null);
     undoBtn.disabled = !s.canUndo;
@@ -304,9 +328,15 @@ export function createStudioTimeline(deps: {
     const shot = hit('shot');
     const stay = hit('stay');
     const track = hit('track');
-    if (track !== undefined) timeline.selectTrack(track as Exclude<StudioFocus, 'move'>);
-    if (track !== undefined && stay === undefined) return;
-    if (edge !== undefined) drag = { kind: 'trim', index: Number(edge) };
+    const slow = hit('slow');
+    if (slow !== undefined) timeline.selectSlow(Number(slow));
+    else if (track !== undefined) timeline.selectTrack(track as Exclude<StudioFocus, 'move'>);
+    if (track !== undefined && stay === undefined && slow === undefined) return;
+    if (slow !== undefined) {
+      const index = Number(slow);
+      const at = (timeline.getSnapshot().slow?.[index]?.at ?? 0) * scale;
+      drag = { kind: 'slow', index, edge: (target.dataset.slowEdge as 'start' | 'end' | undefined) ?? 'both', x, grab: x - at, moved: false };
+    } else if (edge !== undefined) drag = { kind: 'trim', index: Number(edge) };
     else if (step !== undefined) {
       const index = Number(step);
       drag = { kind: 'step', index, x, grab: x - stepStart(timeline.getSnapshot().steps, index) * scale, moved: false, to: { before: index } };
@@ -325,7 +355,12 @@ export function createStudioTimeline(deps: {
     if (drag.kind === 'scrub') timeline.scrub(x / scale);
     else if (drag.kind === 'trim') timeline.trimStep(drag.index, x / scale, reach);
     else if (drag.kind === 'dancers') timeline.setDancerTime(drag.edge, x / scale, reach);
-    else if (drag.kind === 'shot') {
+    else if (drag.kind === 'slow') {
+      if (!drag.moved && Math.abs(x - drag.x) < DRAG_PX) return;
+      if (!drag.moved) timeline.beginGesture();
+      drag.moved = true;
+      timeline.dragSlow(drag.index, drag.edge, (drag.edge === 'both' ? x - drag.grab : x) / scale, reach);
+    } else if (drag.kind === 'shot') {
       if (!drag.moved && Math.abs(x - drag.x) < DRAG_PX) return;
       if (!drag.moved) timeline.beginGesture(drag.index);
       drag.moved = true;
