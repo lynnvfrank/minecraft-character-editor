@@ -435,7 +435,8 @@ export function createIntroStudioController(deps: IntroStudioDeps) {
       const shot = given ?? deps.studio.viewAsShot(center());
       if (!shot) return;
       const t = at ?? stepStart(deps.routine.get(), deps.routine.selected() ?? 0);
-      camera = [...camera.filter((k) => k.t !== t), { t, ...shot }].sort((a, b) => a.t - b.t);
+      const there = camera.find((k) => k.t === t);
+      camera = [...camera.filter((k) => k !== there), { ...there, t, ...shot }].sort((a, b) => a.t - b.t);
       edited();
     },
     /** Show what a shot looks like without adding it. */
@@ -454,7 +455,7 @@ export function createIntroStudioController(deps: IntroStudioDeps) {
       // Keep whole turns, so a move that spins around the dancer still does.
       const was = camera[index]!.yaw;
       const yaw = shot.yaw + Math.round((was - shot.yaw) / 360) * 360;
-      camera = camera.map((k, i) => (i === index ? { t: k.t, ...shot, yaw } : k));
+      camera = camera.map((k, i) => (i === index ? { ...k, ...shot, yaw } : k));
       edited();
     },
     /** Save what is on stage: over the open intro, as a new one, or as the lead's outfit's own. */

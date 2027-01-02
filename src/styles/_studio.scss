@@ -758,6 +758,17 @@ button.studio-timeline-name {
   border-radius: 2px;
   cursor: ew-resize;
 
+  // The camera goes on without stopping, or jumps here.
+  &.through {
+    border-radius: 50%;
+  }
+
+  &.cut {
+    width: 0.45rem;
+    margin-left: -0.225rem;
+    transform: none;
+  }
+
   &.selected {
     box-shadow: 0 0 0 2px #4a66e0;
   }
@@ -850,7 +861,12 @@ button.studio-timeline-name {
   margin-top: 0.5rem;
 }
 
-#studio-panel .studio-row[hidden] {
+#studio-shots .studio-row {
+  flex-wrap: wrap;
+}
+
+#studio-panel .studio-row[hidden],
+#studio-panel .studio-check[hidden] {
   display: none;
 }
 

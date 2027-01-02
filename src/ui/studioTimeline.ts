@@ -233,6 +233,8 @@ export function createStudioTimeline(deps: {
       d.style.left = `${Math.min(shot.t, span) * scale}px`;
       d.classList.toggle('selected', i === s.selectedShot);
       d.classList.toggle('late', shot.t > s.total);
+      d.classList.toggle('through', !!shot.through && i > 0 && i < s.shots!.length - 1);
+      d.classList.toggle('cut', shot.ease === 'cut' && i > 0);
       d.dataset.shot = String(i);
       d.title = `Shot ${i + 1} · ${formatSeconds(shot.t)}${shot.t > s.total ? ' (after the end)' : ''}`;
       return d;
