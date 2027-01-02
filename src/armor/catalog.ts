@@ -5,6 +5,7 @@
  */
 import { createSubscribable } from '../lib/subscribable';
 import { createArmorLoadoutStore } from './loadoutStore';
+import { pickLook, type ArmorLook } from './looks';
 
 export const ARMOR_BASE_URL = '/armor/';
 
@@ -32,6 +33,9 @@ export type ArmorManifest =
       trimPatterns: TrimPattern[];
       shieldPatterns: string[];
       elytra: { texture: string; icon: string } | null;
+      /** Resource packs that redraw worn armor, and the one to use until the user chooses. */
+      looks?: ArmorLook[];
+      defaultLook?: string | null;
     };
 export type AvailableManifest = Extract<ArmorManifest, { available: true }>;
 
@@ -177,12 +181,47 @@ export function updateArmorLoadout(change: (l: ArmorLoadout) => void): void {
   armorLoadoutSlice.notify();
 }
 
+const LOOK_KEY = 'blockygotchi.armor.look.v1';
+let look: ArmorLook | null = null;
+/** Undefined when no style is being tried on. */
+let previewedLook: ArmorLook | null | undefined;
+
+/** The armor style everyone wears, like a resource pack in the game; null = the game's own. */
+export function getArmorLook(): ArmorLook | null {
+  return look;
+}
+
+/** The style to draw: the one being tried on, else the chosen one. */
+export function getShownArmorLook(): ArmorLook | null {
+  return previewedLook === undefined ? look : previewedLook;
+}
+
+/** Try a style without choosing it; undefined goes back to the chosen one. */
+export function previewArmorLook(next: ArmorLook | null | undefined): void {
+  previewedLook = next;
+}
+
+export function setArmorLook(next: ArmorLook | null): void {
+  look = next;
+  previewedLook = undefined;
+  try {
+    browserStorage()?.setItem(LOOK_KEY, next?.id ?? '');
+  } catch {
+    /* storage full or blocked: keep it for this visit */
+  }
+  armorLoadoutSlice.notify();
+}
+
 let manifestPromise: Promise<ArmorManifest> | null = null;
 
 export function loadArmorManifest(): Promise<ArmorManifest> {
   manifestPromise ??= fetch(`${ARMOR_BASE_URL}manifest.json`, { cache: 'no-cache' })
     .then((r) => (r.ok ? (r.json() as Promise<ArmorManifest>) : { available: false as const }))
-    .catch(() => ({ available: false as const }));
+    .catch(() => ({ available: false as const }))
+    .then((manifest) => {
+      if (manifest.available) look = pickLook(manifest.looks ?? [], manifest.defaultLook ?? null, browserStorage()?.getItem(LOOK_KEY) ?? null);
+      return manifest;
+    });
   return manifestPromise;
 }
 
