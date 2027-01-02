@@ -48,6 +48,8 @@ export interface StyleSkinOptions {
    */
   hairAdd?: Iterable<number> | null;
   hairRemove?: Iterable<number> | null;
+  /** What each pixel is, when it's already known (tagged skins): used in place of detection. */
+  regions?: SkinRegions | null;
 }
 
 export interface StyleSkinResult {
@@ -1753,6 +1755,7 @@ export function styleSkin(image: SkinPixels, options: StyleSkinOptions): StyleSk
     preserveHatLayerLashes = true,
     hairAdd = null,
     hairRemove = null,
+    regions = null,
   } = options;
   const { image: normalized, wasNormalized } = normalizeSkin(image);
   const {
@@ -1761,7 +1764,7 @@ export function styleSkin(image: SkinPixels, options: StyleSkinOptions): StyleSk
     skin: skinMask,
     accessory: accessoryMask,
     outfit: outfitMask,
-  } = detectSkinRegions(normalized, { tolerance, skinTolerance, includeBodyHair, hairAdd, hairRemove });
+  } = regions ?? detectSkinRegions(normalized, { tolerance, skinTolerance, includeBodyHair, hairAdd, hairRemove });
   const base =
     targetSkinColor != null
       ? recolorSkinTone(normalized, targetSkinColor, effectiveHairMask, skinTolerance, skinMask).image
