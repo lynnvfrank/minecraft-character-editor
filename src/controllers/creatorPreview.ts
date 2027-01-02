@@ -52,10 +52,11 @@ export function createCreatorPreviewController(deps: CreatorPreviewDeps) {
   const tracker = createRouteDirtyTracker('creator');
   let fallbackTexture: THREE.CanvasTexture | null = null;
 
-  function updateTexture(): void {
+  /** False when the model (or the canvas) isn't there yet, so the update is still owed. */
+  function updateTexture(): boolean {
     const canvas = deps.getSkinCanvas();
     const char = deps.getPrimaryCharacter();
-    if (!canvas || !char) return;
+    if (!canvas || !char) return false;
     fallbackTexture ??= createPixelSkinTexture(canvas);
     const layerVisible = deps.getLayerVisible();
     // Build from a fresh masked copy each time so paint/erase shows immediately
@@ -69,10 +70,11 @@ export function createCreatorPreviewController(deps: CreatorPreviewDeps) {
     );
     applySkinToModel(char.model, texture, 'clamped-flip', 'transparent');
     applyCreatorLayerVisibility(char.model, layerVisible);
+    return true;
   }
 
   function onFrame(route: AppRoute): void {
-    if (tracker.consume(route)) updateTexture();
+    if (tracker.consume(route) && !updateTexture()) tracker.markDirty();
     if (route === 'preview') {
       deps.onPreviewFrame();
     } else if (route === 'viewer') {

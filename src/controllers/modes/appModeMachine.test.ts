@@ -26,10 +26,10 @@ describe('route parsing', () => {
     ['#/preview', { route: 'preview', creatorMode: null }],
     ['#/studio', { route: 'studio', creatorMode: null }],
     ['#/Studio/', { route: 'studio', creatorMode: null }],
-    ['#/creator', { route: 'creator', creatorMode: 'wardrobe' }],
+    ['#/creator', { route: 'creator', creatorMode: 'style' }],
     ['#/creator/3D/', { route: 'creator', creatorMode: '3d' }],
     ['#/creator/2d', { route: 'creator', creatorMode: '2d' }],
-    ['#/creator/bogus', { route: 'creator', creatorMode: 'wardrobe' }],
+    ['#/creator/bogus', { route: 'creator', creatorMode: 'style' }],
   ];
   for (const [hash, expected] of cases) {
     test(`'${hash}'`, () => withHash(hash, () => assert.deepEqual(parseHashToRouteInfo(), expected)));

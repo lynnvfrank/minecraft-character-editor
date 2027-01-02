@@ -22,6 +22,7 @@ export type CreatorTexturePositionPayload = {
   hoverColor?: string | null;
 };
 
-export type CreatorSkinLoadPayload = { path: string };
+/** `path` is null when the skin was put together in the creator instead of opened from somewhere. */
+export type CreatorSkinLoadPayload = { path: string | null };
 
 export type CreatorLockFeedbackPayload = { layer: string };

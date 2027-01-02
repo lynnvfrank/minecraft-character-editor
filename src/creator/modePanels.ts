@@ -1,6 +1,6 @@
 /**
  * Mode panel visibility and transitions.
- * Shows/hides creator panels based on edit mode (wardrobe, 2d, 3d).
+ * Shows/hides creator panels based on edit mode (Me, Wardrobe, Armor, 3D, 2D).
  */
 
 import { creatorModeSlice } from '../state/creatorSlices';
@@ -18,14 +18,19 @@ export const MODE_PANEL_HIDDEN_CLASS = 'creator-mode-panel-hidden';
 export const MODE_PANEL_CONFIGS: readonly ModePanelConfig[] = [
   { id: 'creator-save-download-panel', modes: ['wardrobe', 'style', 'armor', '2d', '3d'], enterFrom: 'left', exitTo: 'left' },
   { id: 'creator-wardrobe-parts-panel', modes: ['wardrobe'], enterFrom: 'left', exitTo: 'left' },
-  { id: 'creator-arm-model-panel', modes: ['wardrobe', '2d', '3d'], enterFrom: 'left', exitTo: 'left' },
+  { id: 'creator-wardrobe-view-panel', modes: ['wardrobe'], enterFrom: 'left', exitTo: 'left' },
+  { id: 'creator-outfits-panel', modes: ['wardrobe'], enterFrom: 'left', exitTo: 'left' },
+  { id: 'creator-outfit-choices', modes: ['wardrobe'], enterFrom: 'right', exitTo: 'right' },
+  { id: 'creator-lineup-panel', modes: ['wardrobe'], enterFrom: 'right', exitTo: 'right' },
+  { id: 'creator-me-choices', modes: ['style'], enterFrom: 'right', exitTo: 'right' },
+  { id: 'creator-arm-model-panel', modes: ['wardrobe', 'style', '2d', '3d'], enterFrom: 'left', exitTo: 'left' },
   { id: 'creator-upper-right-panels-root', modes: ['wardrobe'], enterFrom: 'right', exitTo: 'right' },
   { id: 'creator-canvas-overlays-panel', modes: ['2d'], enterFrom: 'left', exitTo: 'left' },
   { id: 'creator-parts-2d-panel', modes: ['2d', '3d'], enterFrom: 'right', exitTo: 'right' },
   { id: 'creator-layers-panel', modes: ['2d', '3d'], enterFrom: 'left', exitTo: 'left' },
   { id: 'creator-tools-panel', modes: ['2d', '3d'], enterFrom: 'bottom', exitTo: 'bottom' },
   { id: 'creator-undo-redo-panel', modes: ['2d', '3d'], enterFrom: 'bottom', exitTo: 'bottom' },
-  { id: 'creator-right-panels-group', modes: ['style', '2d', '3d'], enterFrom: 'right', exitTo: 'right' },
+  { id: 'creator-right-panels-group', modes: ['2d', '3d'], enterFrom: 'right', exitTo: 'right' },
   { id: 'creator-3d-preview-slot', modes: ['2d'], enterFrom: 'left', exitTo: 'left' },
   { id: 'creator-top-center-panels', modes: ['wardrobe', '3d'], enterFrom: 'top', exitTo: 'top' },
   { id: 'creator-style-panel', modes: ['style'], enterFrom: 'left', exitTo: 'left' },

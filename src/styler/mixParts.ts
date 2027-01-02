@@ -1,12 +1,11 @@
 /**
- * Mix and match: put one skin's hair, another's eyes and another's skin on an outfit, using each
- * skin's part tags (skinTags.ts). The outfit's own version of a swapped part is taken off first,
- * so its hair or face never shows through.
+ * What each pixel of a tagged skin belongs to when skins are taken apart: hair, the drawn face
+ * (eyes, brows and mouth) or bare skin. dressMe.ts puts a character together from these.
  */
 import { detectArmModelFromRGBA } from '../skin/armModel';
 import { convertArmLayout } from '../skin/armConvert';
 import { skinFaceAt, type SkinFace } from '../skin/faces';
-import { createTagMap, tagIndex, type SkinTagMap } from './skinTags';
+import { tagIndex, type SkinTagMap } from './skinTags';
 import type { RGB, SkinPixels, SkinRegions } from './skinStyler';
 
 export const STYLE_PARTS = ['hair', 'eyes', 'skin'] as const;
@@ -18,8 +17,6 @@ export interface TaggedSkin {
   pixels: SkinPixels;
   tags: SkinTagMap;
 }
-
-export type StyleSources = Partial<Record<StylePart, TaggedSkin | null>>;
 
 const EMPTY = tagIndex('empty');
 const SKIN = tagIndex('skin');
@@ -50,7 +47,7 @@ export function countStylePart(skin: TaggedSkin, part: StylePart): number {
 }
 
 /** The skin's arms laid out like `slim` arms or classic ones, tags included. */
-function fitArms(skin: TaggedSkin, to: 'slim' | 'classic'): TaggedSkin {
+export function fitArms(skin: TaggedSkin, to: 'slim' | 'classic'): TaggedSkin {
   const from = detectArmModelFromRGBA(skin.pixels.data, 64);
   if (!from || from === to) return skin;
   return {
@@ -76,51 +73,6 @@ export function skinToneOf(skin: TaggedSkin): RGB | null {
   }
   if (!channels[0].length) return null;
   return [median(channels[0]), median(channels[1]), median(channels[2])];
-}
-
-const luminance = (r: number, g: number, b: number) => 0.299 * r + 0.587 * g + 0.114 * b;
-
-/**
- * The outfit with the given parts swapped in, and the tags of the result. For each pixel, the
- * drawn face wins, then hair, then the outfit; whatever is left on the body itself is bare skin.
- */
-export function mixParts(outfit: TaggedSkin, styles: StyleSources): TaggedSkin {
-  if (!STYLE_PARTS.some((p) => styles[p])) return outfit;
-  const arms = detectArmModelFromRGBA(outfit.pixels.data, 64) ?? 'classic';
-  const sources = Object.fromEntries(STYLE_PARTS.map((p) => [p, styles[p] ? fitArms(styles[p]!, arms) : outfit])) as Record<StylePart, TaggedSkin>;
-  const data = new Uint8ClampedArray(outfit.pixels.data);
-  const tags = createTagMap();
-
-  const tone = skinToneOf(sources.skin) ?? skinToneOf(outfit) ?? [198, 141, 113];
-  const outfitTone = skinToneOf(outfit);
-  const outfitLight = outfitTone ? luminance(...outfitTone) : 0;
-
-  for (let k = 0; k < 64 * 64; k++) {
-    const face = skinFaceAt(k % 64, Math.floor(k / 64), arms === 'slim');
-    if (!face) continue;
-    const take = (from: TaggedSkin) => {
-      data.set(from.pixels.data.subarray(k * 4, k * 4 + 4), k * 4);
-      tags.labels[k] = from.tags.labels[k]!;
-    };
-    const has = (part: StylePart) => alpha(sources[part], k) > 0 && stylePartOf(sources[part].tags.labels[k]!, face, k) === part;
-    const own = outfit.tags.labels[k]!;
-    if (has('eyes')) take(sources.eyes);
-    else if (has('hair')) take(sources.hair);
-    else if (own !== EMPTY && alpha(outfit, k) > 0 && stylePartOf(own, face, k) === null) take(outfit);
-    else if (has('skin')) take(sources.skin);
-    else if (face.layer === 'outer') data.fill(0, k * 4, k * 4 + 4);
-    else {
-      // Bare skin the source doesn't show: its usual tone, shaded like the skin that was here.
-      const i = k * 4;
-      const d = outfit.pixels.data;
-      const shade = own === SKIN && outfitLight > 0
-        ? Math.min(1.4, Math.max(0.6, luminance(d[i]!, d[i + 1]!, d[i + 2]!) / outfitLight))
-        : 1;
-      data.set([tone[0] * shade, tone[1] * shade, tone[2] * shade, 255], i);
-      tags.labels[k] = SKIN;
-    }
-  }
-  return { pixels: { width: 64, height: 64, data }, tags };
 }
 
 /** The styler's masks read straight from tags, in place of its own detection. */

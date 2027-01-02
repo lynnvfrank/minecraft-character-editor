@@ -5,7 +5,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { snapWorkingToSkinCellCenter, uvToWorkingCoords, RESOLUTION_MULTIPLIER } from '../skin';
-import { getHairBrushMode, hairBrushEnd, hairBrushPaint, onHairBrushModeChanged } from '../creator/hairFixBrush';
 import { getTagBrush, noteTagUnderPointer, onTagEditingChanged, tagBrushEnd, tagBrushPaint } from '../creator/skinTagEditing';
 import {
   getEditMode3D,
@@ -253,18 +252,17 @@ export function setupCreator3DPaint(deps: Creator3DPaintDeps): void {
   const { getControls, renderer } = deps;
   const canvas = renderer.domElement;
   let is3DPainting = false;
-  let isHairBrushing = false;
+  let isPartsBrushing = false;
   let controlsTemporarilyDisabled = false;
 
-  /** Brushes on the model that aren't colors: Me tab hair spot-correction, or the Parts tag brush (Me and 3D tabs). */
-  const meBrushOn = () => getHairBrushMode() != null || (getTagBrush() != null && (document.body.dataset.editMode === 'style' || document.body.dataset.editMode === '3d'));
-  const hairBrushAt = (clientX: number, clientY: number): boolean => {
+  /** The Parts brush of the 3D tab paints what a pixel is, not a color. */
+  const partsBrushOn = () => getTagBrush() != null && document.body.dataset.editMode === '3d';
+  const partsBrushAt = (clientX: number, clientY: number): boolean => {
     const hit = raycastToVisibleSkinPixel(deps, clientX, clientY);
     if (!hit) return false;
     const x = Math.floor(hit.x / RESOLUTION_MULTIPLIER);
     const y = Math.floor(hit.y / RESOLUTION_MULTIPLIER);
-    if (getHairBrushMode()) hairBrushPaint(x, y);
-    else tagBrushPaint(x, y);
+    tagBrushPaint(x, y);
     return true;
   };
   /** Last brush point on screen, so a fast drag is filled in instead of leaving gaps. */
@@ -273,15 +271,15 @@ export function setupCreator3DPaint(deps: Creator3DPaintDeps): void {
   const brushStrokeTo = (clientX: number, clientY: number) => {
     const from = lastBrushPoint ?? { x: clientX, y: clientY };
     const steps = Math.max(1, Math.ceil(Math.hypot(clientX - from.x, clientY - from.y) / BRUSH_STEP_PX));
-    for (let i = 1; i <= steps; i++) hairBrushAt(from.x + ((clientX - from.x) * i) / steps, from.y + ((clientY - from.y) * i) / steps);
+    for (let i = 1; i <= steps; i++) partsBrushAt(from.x + ((clientX - from.x) * i) / steps, from.y + ((clientY - from.y) * i) / steps);
     lastBrushPoint = { x: clientX, y: clientY };
   };
   /**
    * While one of these brushes is on, a drag that starts on the model paints; a drag that
    * starts off the model, or with the right button, turns it.
    */
-  const updateHairBrushCursor = () => {
-    if (deps.getRoute() === 'creator' && meBrushOn()) {
+  const updatePartsBrushCursor = () => {
+    if (deps.getRoute() === 'creator' && partsBrushOn()) {
       canvas.style.cursor = 'crosshair';
       getControls().mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
     } else {
@@ -289,8 +287,7 @@ export function setupCreator3DPaint(deps: Creator3DPaintDeps): void {
       updateCreator3DCanvasCursor(renderer, deps.getRoute);
     }
   };
-  onHairBrushModeChanged(updateHairBrushCursor);
-  onTagEditingChanged(updateHairBrushCursor);
+  onTagEditingChanged(updatePartsBrushCursor);
 
   const refreshControls = () => {
     if (controlsTemporarilyDisabled) return;
@@ -304,15 +301,15 @@ export function setupCreator3DPaint(deps: Creator3DPaintDeps): void {
     if (!controlsTemporarilyDisabled) return;
     controlsTemporarilyDisabled = false;
     getControls().enabled = true;
-    updateHairBrushCursor();
+    updatePartsBrushCursor();
   };
 
   function handlePointerDown(e: MouseEvent) {
-    if (deps.getRoute() === 'creator' && meBrushOn() && e.button === 0) {
+    if (deps.getRoute() === 'creator' && partsBrushOn() && e.button === 0) {
       if (!raycastToVisibleSkinPixel(deps, e.clientX, e.clientY)) return;
       controlsTemporarilyDisabled = true;
       getControls().enabled = false;
-      isHairBrushing = true;
+      isPartsBrushing = true;
       lastBrushPoint = null;
       brushStrokeTo(e.clientX, e.clientY);
       e.preventDefault();
@@ -348,11 +345,11 @@ export function setupCreator3DPaint(deps: Creator3DPaintDeps): void {
   }
 
   function handlePointerMove(e: MouseEvent) {
-    if (deps.getRoute() === 'creator' && getTagBrush() && !isHairBrushing) {
+    if (deps.getRoute() === 'creator' && getTagBrush() && !isPartsBrushing) {
       const hit = raycastToVisibleSkinPixel(deps, e.clientX, e.clientY);
       noteTagUnderPointer(hit ? { x: Math.floor(hit.x / RESOLUTION_MULTIPLIER), y: Math.floor(hit.y / RESOLUTION_MULTIPLIER) } : null);
     }
-    if (isHairBrushing) {
+    if (isPartsBrushing) {
       brushStrokeTo(e.clientX, e.clientY);
       e.preventDefault();
       return;
@@ -408,13 +405,12 @@ export function setupCreator3DPaint(deps: Creator3DPaintDeps): void {
 
   function handlePointerUp(e: MouseEvent) {
     if (e.button !== 0) return;
-    if (isHairBrushing) {
-      isHairBrushing = false;
-      hairBrushEnd();
+    if (isPartsBrushing) {
+      isPartsBrushing = false;
       tagBrushEnd();
       controlsTemporarilyDisabled = false;
       getControls().enabled = true;
-      updateHairBrushCursor();
+      updatePartsBrushCursor();
       return;
     }
     if (is3DPainting) {
@@ -427,7 +423,7 @@ export function setupCreator3DPaint(deps: Creator3DPaintDeps): void {
 
   // Runs before the orbit controls see the press, so a brush stroke on the model never also turns it.
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || deps.getRoute() !== 'creator' || !meBrushOn()) return;
+    if (e.button !== 0 || deps.getRoute() !== 'creator' || !partsBrushOn()) return;
     if (!raycastToVisibleSkinPixel(deps, e.clientX, e.clientY)) return;
     controlsTemporarilyDisabled = true;
     getControls().enabled = false;
@@ -441,12 +437,12 @@ export function setupCreator3DPaint(deps: Creator3DPaintDeps): void {
     handlePointerUp(e);
   });
   canvas.addEventListener('mouseenter', () => {
-    updateHairBrushCursor();
+    updatePartsBrushCursor();
   });
 
   creatorModeSlice.subscribe(() => {
     refreshControls();
-    updateHairBrushCursor();
+    updatePartsBrushCursor();
   });
   creatorToolsSlice.subscribe(() => {
     refreshControls();

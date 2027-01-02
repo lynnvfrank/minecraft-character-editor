@@ -243,7 +243,7 @@ export function parseHashToRouteInfo(): RouteInfo {
   if (isSkinCheckHash(hash)) return { route: 'creator', creatorMode: '2d' };
   if (hash === '#/creator' || hash.startsWith('#/creator/')) {
     const modeSegment = hash.slice('#/creator/'.length);
-    const creatorMode: EditMode = isEditMode(modeSegment) ? modeSegment : 'wardrobe';
+    const creatorMode: EditMode = isEditMode(modeSegment) ? modeSegment : 'style';
     return { route: 'creator', creatorMode };
   }
   return { route: 'viewer', creatorMode: null };
@@ -280,7 +280,7 @@ export function syncModeMachineFromHash(routeInfo: RouteInfo): boolean {
   }
 
   if (routeInfo.route === 'creator') {
-    const editMode = routeInfo.creatorMode ?? 'wardrobe';
+    const editMode = routeInfo.creatorMode ?? 'style';
     if (current.route === 'creator' && current.editMode === editMode) return false;
     if (current.route === 'creator') {
       actor.send({ type: 'SET_EDIT_MODE', editMode, routeInfo });

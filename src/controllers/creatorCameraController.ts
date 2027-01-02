@@ -23,6 +23,8 @@ export type CreatorCameraControllerDeps = {
   getRoute: () => 'creator' | 'viewer' | 'preview' | 'studio';
   getEditMode: () => EditMode;
   creatorPoseController: CreatorPoseController;
+  /** When a group is on stage, put the camera back on all of it; null when there is none. */
+  recenterGroup?: () => Promise<unknown> | null;
 };
 
 export type CreatorCameraController = {
@@ -208,9 +210,8 @@ export function createCreatorCameraController(
     if (!guard()) return;
     startTween();
     zoomLevel = 2;
-    deps.creatorPoseController
-      .animateCameraToCreatorView()
-      .then(() => endTween());
+    const group = deps.recenterGroup?.() ?? null;
+    (group ?? deps.creatorPoseController.animateCameraToCreatorView()).then(() => endTween(), () => endTween());
   }
 
   unsubs.push(subscribe(CREATOR_EVENTS.CAMERA_YAW_LEFT, handleYawLeft));

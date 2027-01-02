@@ -11,7 +11,7 @@ import { normalizeSkin, type SkinPixels } from '../styler/skinStyler';
 import { requestSkinDisplayRedraw, setSkinDisplayDecorator } from '../viewer/skinDisplayOverlay';
 import { clientToBlockyCell, noteBlockyOverlayPointer, setTemplateMuted } from './blockyEditor';
 
-const DISPLAY_MODES = new Set(['style', '2d', '3d']);
+const DISPLAY_MODES = new Set(['2d', '3d']);
 
 let map: SkinTagMap | null = null;
 let brush: SkinTag | null = null;

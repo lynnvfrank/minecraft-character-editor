@@ -1,14 +1,11 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { skinFaces } from '../skin/faces';
-import { detectArmModelFromRGBA } from '../skin/armModel';
-import { countStylePart, eyeKeys, mixParts, regionsFromTags, type TaggedSkin } from './mixParts';
+import { countStylePart, eyeKeys, regionsFromTags, type TaggedSkin } from './mixParts';
 import { irisPixels, recolorEyes } from './eyeColor';
-import { applyLook } from './applyLook';
-import { createTagMap, setTag, tagAt, type SkinTag } from './skinTags';
+import { createTagMap, setTag, type SkinTag } from './skinTags';
 import { createSkinPixels, getPixel, key, rgbToHsv, setPixel, styleSkin, type RGBA } from './skinStyler';
 
-const CLEAR: RGBA = [0, 0, 0, 0];
 const WHITE: RGBA = [250, 250, 250, 255];
 const LASH: RGBA = [15, 10, 10, 255];
 
@@ -43,57 +40,9 @@ function person({ tone, hair, shirt, iris, longHair = false, slim = false }: Loo
 }
 
 const outfit = person({ tone: [205, 145, 115, 255], hair: [90, 50, 20, 255], shirt: [10, 180, 40, 255], iris: [30, 60, 200, 255], longHair: true });
-const other = person({ tone: [110, 70, 50, 255], hair: [230, 200, 90, 255], shirt: [200, 20, 20, 255], iris: [40, 160, 60, 255], slim: true });
 const px = (s: TaggedSkin, x: number, y: number) => getPixel(s.pixels, x, y);
 
-describe('mixParts', () => {
-  test('with nothing picked the outfit is unchanged', () => {
-    assert.equal(mixParts(outfit, {}), outfit);
-  });
-
-  test('hair from another skin replaces all of the outfit\'s hair', () => {
-    const out = mixParts(outfit, { hair: other });
-    assert.deepEqual(px(out, 2, 10), px(other, 2, 10));
-    assert.deepEqual(px(out, 34, 40), CLEAR, 'long hair on the back is taken off');
-    assert.deepEqual(px(out, 22, 25), px(outfit, 22, 25), 'the shirt stays');
-    assert.deepEqual(px(out, 10, 12), px(outfit, 10, 12), 'the eyes stay');
-    assert.equal(tagAt(out.tags, 34, 40), 'empty');
-  });
-
-  test('eyes from another skin replace the drawn face only', () => {
-    const lower = person({ tone: [205, 145, 115, 255], hair: [90, 50, 20, 255], shirt: [10, 180, 40, 255], iris: [40, 160, 60, 255] });
-    for (const x of [9, 10, 13, 14]) {
-      setPixel(lower.pixels, x, 13, getPixel(lower.pixels, x, 12));
-      setTag(lower.tags, x, 13, 'eyes');
-      setPixel(lower.pixels, x, 11, [205, 145, 115, 255]);
-      setTag(lower.tags, x, 11, 'skin');
-    }
-    const out = mixParts(outfit, { eyes: lower });
-    assert.deepEqual(px(out, 10, 13), px(lower, 10, 13));
-    assert.deepEqual(px(out, 10, 11), px(outfit, 11, 14), 'where the old eyes were is skin');
-    assert.deepEqual(px(out, 2, 10), px(outfit, 2, 10));
-  });
-
-  test('skin from another skin covers the face, arms and legs, not the clothes', () => {
-    const out = mixParts(outfit, { skin: other });
-    for (const [x, y] of [[11, 14], [4, 25], [44, 25], [47, 25]] as const) assert.deepEqual(px(out, x, y), px(other, 11, 14), `${x},${y}`);
-    assert.deepEqual(px(out, 22, 25), px(outfit, 22, 25));
-    assert.deepEqual(px(out, 10, 12), px(outfit, 10, 12));
-  });
-
-  test('the result keeps the outfit\'s arm width', () => {
-    assert.equal(detectArmModelFromRGBA(mixParts(outfit, { skin: other }).pixels.data, 64), 'classic');
-    assert.equal(detectArmModelFromRGBA(mixParts(other, { skin: outfit, hair: outfit }).pixels.data, 64), 'slim');
-  });
-
-  test('the body itself never has holes', () => {
-    const out = mixParts(outfit, { hair: other, eyes: other, skin: other });
-    for (const f of skinFaces(false)) {
-      if (f.layer === 'outer') continue;
-      for (let y = f.y; y < f.y + f.height; y++) for (let x = f.x; x < f.x + f.width; x++) assert.equal(px(out, x, y)[3], 255, `${f.name} ${x},${y}`);
-    }
-  });
-
+describe('parts of a tagged skin', () => {
   test('skins without a part are counted as having none', () => {
     assert.ok(countStylePart(outfit, 'hair') > 100);
     const bald = { pixels: outfit.pixels, tags: createTagMap() };
@@ -146,37 +95,5 @@ describe('eye color', () => {
   test('solid black eyes have no iris to recolor', () => {
     const s = person({ tone: [205, 145, 115, 255], hair: [90, 50, 20, 255], shirt: [10, 180, 40, 255], iris: [5, 5, 5, 255] });
     assert.equal(recolorEyes(s.pixels, [40, 90, 220], keys(s)).image, s.pixels);
-  });
-});
-
-describe('applyLook', () => {
-  const getTags = () => outfit.tags;
-
-  test('without mixing or eye color it is exactly the styler, and never asks for tags', () => {
-    const options = { targetHairColor: [40, 200, 60] as const };
-    const look = applyLook(outfit.pixels, { ...options, getTags: () => { throw new Error('asked for tags'); } });
-    assert.deepEqual(look.image, styleSkin(outfit.pixels, options).image);
-    assert.equal(look.mixedTags, null);
-  });
-
-  test('my hair color goes on the hair picked from another skin', () => {
-    const look = applyLook(outfit.pixels, { styles: { hair: other }, targetHairColor: [40, 60, 220], getTags });
-    const [r, g, b] = getPixel(look.image, 2, 10);
-    assert.ok(b > r && b > g, `${r},${g},${b}`);
-    assert.deepEqual(getPixel(look.image, 34, 40), CLEAR);
-    assert.equal(tagAt(look.mixedTags!, 2, 10), 'hair');
-  });
-
-  test('eye color goes on the eyes picked from another skin', () => {
-    const look = applyLook(outfit.pixels, { styles: { eyes: other }, targetEyeColor: [200, 40, 40], getTags });
-    const [r, g, b] = getPixel(look.image, 10, 12);
-    assert.ok(r > g && r > b, `${r},${g},${b}`);
-  });
-
-  test('hair fixes still count when only the eyes are swapped', () => {
-    const fix = key(22, 21);
-    const look = applyLook(outfit.pixels, { styles: { eyes: other }, targetHairColor: [40, 60, 220], hairAdd: [fix], hairRemove: [key(2, 10)], getTags });
-    assert.ok(look.hairMask.has(fix));
-    assert.deepEqual(getPixel(look.image, 2, 10), px(outfit, 2, 10));
   });
 });
