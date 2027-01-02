@@ -4,30 +4,25 @@
  */
 import * as THREE from 'three';
 import type { EditMode } from '../creator/api';
-import type { PreviewPreset } from '../domain';
+import { placeAroundCharacter, type PreviewPreset } from '../domain';
 import { getPreviewPreset } from '../viewer/previewPresets';
-import type { SceneContext } from '../viewer/scene';
 import type { CharacterState } from './characterTypes';
-import type { CreatorPoseController } from './creatorPose';
+import type { CameraPose, CreatorPoseController } from './creatorPose';
 import type { AppRoute, RouteInfo } from './modes/appModeMachine';
 import { isSkinCheckHash } from '../domain/skinCheckRoute';
 import type { PreviewRouteRuntime } from './previewRouteRuntime';
 
 type Vec3 = { x: number; y: number; z: number };
 
-/** Camera position/target for a preview preset, offset to where the character stands. */
-export function presetPoseAt(preset: PreviewPreset, origin: Vec3): { position: Vec3; target: Vec3 } {
+/** The camera for a preview preset, around where the character stands and whichever way it faces. */
+export function presetPoseAt(preset: PreviewPreset, origin: Vec3, yaw: number): Required<CameraPose> {
+  const anchor = { x: origin.x, y: origin.y, z: origin.z, yaw };
+  const position = placeAroundCharacter(preset.cameraPosition, anchor);
+  const target = placeAroundCharacter(preset.cameraTarget, anchor);
   return {
-    position: {
-      x: preset.cameraPosition.x + origin.x,
-      y: preset.cameraPosition.y + origin.y,
-      z: preset.cameraPosition.z + origin.z,
-    },
-    target: {
-      x: preset.cameraTarget.x + origin.x,
-      y: preset.cameraTarget.y + origin.y,
-      z: preset.cameraTarget.z + origin.z,
-    },
+    position: new THREE.Vector3(position.x, position.y, position.z),
+    target: new THREE.Vector3(target.x, target.y, target.z),
+    fov: preset.fov ?? 35,
   };
 }
 
@@ -61,7 +56,6 @@ export type RouterDeps = {
   previewRuntime: PreviewRouteRuntime;
   getRoute: () => AppRoute;
   getPrimaryCharacter: () => CharacterState | undefined;
-  getSceneContext: () => SceneContext | null;
   /** Move the 3D view into the creator's main area or side slot for the current edit mode. */
   updateCreatorViewPlacement: () => void;
   /** Put the 3D view back in the full-width viewer layout. */
@@ -78,27 +72,22 @@ export function createRouter(deps: RouterDeps) {
   let lastApplied: RouteInfo | null = null;
   /** Path last loaded into the creator canvas (from the gallery or on route enter). */
   let lastCreatorLoadedPath: string | null = null;
+  /** The character on show is not in the creator canvas yet: the canvas still holds another skin. */
+  let awaitingSkin = false;
 
-  function snapCreatorCamera(): void {
+  /** Where the camera stands when the creator opens. The Design button glides there first. */
+  function creatorEntryPose(): CameraPose {
     const pose = deps.creatorPose();
     const char = deps.getPrimaryCharacter();
-    const focusedWardrobe =
-      deps.creator.getEditMode() === 'wardrobe' && deps.creator.getFocusedCreationEnabled() && deps.getRoute() === 'creator';
-    if (!focusedWardrobe || !char) {
-      pose.snapCameraToCreatorView(pose.getCreatorCameraPose());
-      return;
-    }
-    const preset = getPreviewPreset('fullOutfit');
-    const { position, target } = presetPoseAt(preset, char.container.position);
-    const ctx = deps.getSceneContext();
-    if (ctx?.camera) {
-      ctx.camera.fov = preset.fov ?? 35;
-      ctx.camera.updateProjectionMatrix();
-    }
-    pose.snapCameraToCreatorView({
-      position: new THREE.Vector3(position.x, position.y, position.z),
-      target: new THREE.Vector3(target.x, target.y, target.z),
-    });
+    const focusedWardrobe = deps.creator.getEditMode() === 'wardrobe' && deps.creator.getFocusedCreationEnabled();
+    if (!focusedWardrobe || !char) return pose.getCreatorCameraPose();
+    return presetPoseAt(getPreviewPreset('fullOutfit'), char.container.position, pose.getCharacterYaw());
+  }
+
+  /** The character's skin, if the creator still has to load it. */
+  function skinToLoad(): string | null {
+    const skin = deps.getPrimaryCharacter()?.currentSkin;
+    return !isSkinCheckHash(location.hash) && shouldReloadCreatorSkin(skin, deps.creator.getCanvasPopulated(), lastCreatorLoadedPath) ? skin : null;
   }
 
   function enterCreator(info: RouteInfo): void {
@@ -118,6 +107,7 @@ export function createRouter(deps: RouterDeps) {
     if (creator.getEditMode() !== desiredMode) creator.setEditMode(desiredMode, { syncUrl: false });
     pose.applyCreatorCharacterPose();
     creator.init();
+    awaitingSkin = skinToLoad() !== null;
     deps.updateCreatorViewPlacement();
 
     const mode = creator.getEditMode();
@@ -126,15 +116,17 @@ export function createRouter(deps: RouterDeps) {
         if (deps.getRoute() === 'creator' && creator.getEditMode() === mode) pose.applyCreatorCharacterPose();
       });
     }
-    window.setTimeout(snapCreatorCamera, 0);
     window.setTimeout(() => {
+      if (deps.getRoute() === 'creator') pose.snapCameraToCreatorView(creatorEntryPose());
       deps.updateCreatorViewPlacement();
       window.dispatchEvent(new Event('resize'));
-      const skin = deps.getPrimaryCharacter()?.currentSkin;
-      if (!isSkinCheckHash(location.hash) && shouldReloadCreatorSkin(skin, creator.getCanvasPopulated(), lastCreatorLoadedPath)) {
-        void creator.loadSkinFromPath(skin);
-        lastCreatorLoadedPath = skin;
+      const skin = skinToLoad();
+      if (!skin) {
+        awaitingSkin = false;
+        return;
       }
+      lastCreatorLoadedPath = skin;
+      void Promise.resolve(creator.loadSkinFromPath(skin)).finally(() => (awaitingSkin = false));
     }, 0);
   }
 
@@ -166,6 +158,9 @@ export function createRouter(deps: RouterDeps) {
 
   return {
     apply,
+    creatorEntryPose,
+    /** False while the creator canvas holds a skin that is not the character's own. */
+    isCreatorSkinReady: (): boolean => !awaitingSkin,
     /** Record a skin the creator loaded itself (gallery pick) so re-entry doesn't reload it. */
     noteCreatorLoadedPath(path: string): void {
       lastCreatorLoadedPath = path;

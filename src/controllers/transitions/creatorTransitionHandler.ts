@@ -18,7 +18,10 @@ export type CreatorTransitionHandlerDeps = {
   getCharacter: (id: string) => CharacterState | undefined;
   getCurrentActionRemainingSec: (char: CharacterState) => number;
   applyCreatorCharacterPose: () => void;
-  getCreatorCameraPose: () => CameraPose;
+  /** Exactly where the creator puts the camera when it opens, so that nothing jumps on arrival. */
+  getCreatorEntryPose: () => CameraPose;
+  /** The camera for home: where it is now, with home's lens. */
+  getHomePose: () => CameraPose;
   animateCameraToCreatorView: (pose: CameraPose) => Promise<void>;
   normalizeLayerStateForNonEditMode: () => void;
   setActiveTool: (tool: DrawingTool) => void;
@@ -36,14 +39,22 @@ export type CreatorTransitionHandlerDeps = {
 
 export function createCreatorTransitionHandler(deps: CreatorTransitionHandlerDeps) {
   let transitionInFlight = false;
+  /** Where things are headed while a transition runs. */
+  let heading: 'creator' | 'out' | null = null;
 
   function setInFlight(value: boolean) {
     transitionInFlight = value;
     deps.updateRouteButtonsState();
   }
 
+  /** The route follows the hash a moment later; until then this is still the same transition. */
+  async function arrive(left: string): Promise<void> {
+    for (let i = 0; i < 20 && deps.getRoute() === left; i++) await deps.sleep(10);
+  }
+
   async function enterCreator(): Promise<void> {
     if (transitionInFlight || deps.getRoute() !== 'viewer') return;
+    heading = 'creator';
     setInFlight(true);
     const transitionStart = performance.now();
     deps.logTransition('design-clicked');
@@ -63,7 +74,7 @@ export function createCreatorTransitionHandler(deps: CreatorTransitionHandlerDep
       deps.animationManager?.stop();
       deps.animationManager?.stopIdleWanderer?.();
       deps.applyCreatorCharacterPose();
-      const pose = deps.getCreatorCameraPose();
+      const pose = deps.getCreatorEntryPose();
       deps.logTransition('camera-move-start', {
         elapsedMs: Math.round(performance.now() - transitionStart),
         endTarget: pose.target,
@@ -72,7 +83,9 @@ export function createCreatorTransitionHandler(deps: CreatorTransitionHandlerDep
       await deps.animateCameraToCreatorView(pose);
       deps.logTransition('camera-move-end', { elapsedMs: Math.round(performance.now() - transitionStart) });
       location.hash = deps.getCreatorHash(deps.getEditMode());
+      await arrive('viewer');
     } finally {
+      heading = null;
       document.body.removeAttribute('data-home-exiting');
       setInFlight(false);
     }
@@ -80,13 +93,17 @@ export function createCreatorTransitionHandler(deps: CreatorTransitionHandlerDep
 
   async function exitCreator(targetHash = '#/'): Promise<void> {
     if (transitionInFlight || deps.getRoute() !== 'creator') return;
+    heading = 'out';
     setInFlight(true);
     deps.normalizeLayerStateForNonEditMode();
     deps.setActiveTool('navigate');
     deps.updateRouteButtonsState();
     try {
       document.body.dataset.creatorExiting = '1';
-      await deps.sleep(deps.CREATOR_EXIT_ANIMATION_MS);
+      await Promise.all([
+        deps.sleep(deps.CREATOR_EXIT_ANIMATION_MS),
+        targetHash === '#/' ? deps.animateCameraToCreatorView(deps.getHomePose()) : undefined,
+      ]);
       location.hash = targetHash;
       document.body.removeAttribute('data-creator-exiting');
       await deps.sleep(50);
@@ -94,6 +111,7 @@ export function createCreatorTransitionHandler(deps: CreatorTransitionHandlerDep
         deps.resumeHomeMode();
       }
     } finally {
+      heading = null;
       setInFlight(false);
     }
   }
@@ -102,5 +120,5 @@ export function createCreatorTransitionHandler(deps: CreatorTransitionHandlerDep
     return transitionInFlight;
   }
 
-  return { enterCreator, exitCreator, getTransitionInFlight };
+  return { enterCreator, exitCreator, getTransitionInFlight, getHeading: () => heading };
 }

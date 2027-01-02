@@ -1,8 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { createCrowdSim, DEFAULT_CROWD_CONFIG, type CrowdConfig, type CrowdEnv, type CrowdEvent, type CrowdNav } from './crowd';
-import { buildBlockWorld, walkableCellsWithin } from '../domain/blockWorld';
-import { findPath, isClearAt } from '../lib/gridPath';
+import { createCrowdSim, DEFAULT_CROWD_CONFIG, type CrowdConfig, type CrowdEnv, type CrowdEvent } from './crowd';
+import { townNav } from './testTown';
 
 /** Deterministic PRNG (mulberry32) so runs are repeatable. */
 function seeded(seed: number): () => number {
@@ -37,21 +36,9 @@ function run(
   for (let t = 0; t < seconds; t += DT) onTick?.(sim.tick(DT, [], env(t)), t);
 }
 
-function villageNav(): CrowdNav {
-  const world = buildBlockWorld();
-  return {
-    spots: walkableCellsWithin(world, 15),
-    gates: world.gates,
-    findPath: (from, to) => findPath(world.nav, from, to, { radius: 0.3 }),
-    isClear: (p) => isClearAt(world.nav, p, 0.24),
-    plaza: world.plaza,
-    restSpots: [...world.lampSides, ...world.doorsteps],
-  };
-}
-
 describe('crowd in the rain', () => {
   test('walks mostly end at shelter spots (doorsteps, lamp posts); a drizzle changes nothing', () => {
-    const nav = villageNav();
+    const nav = townNav();
     const isRest = (p: { x: number; z: number }) => nav.restSpots!.some((s) => s.x === p.x && s.z === p.z);
     const count = (rain: number) => {
       const sim = makeSim({ nav, idle: [0.5, 1], emoteChance: 0 });

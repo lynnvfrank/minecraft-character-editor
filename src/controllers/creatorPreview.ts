@@ -44,6 +44,8 @@ export type CreatorPreviewDeps = {
   getLayerVisible: () => LayerVisibleState;
   getLayerPartVisible: () => LayerPartVisibleState;
   getWorkSize: () => number;
+  /** False while the canvas still holds someone else's skin: the character then keeps its own. */
+  isSkinReady?: () => boolean;
   /** Per-frame work on the preview route (camera debug panel). */
   onPreviewFrame: () => void;
 };
@@ -72,7 +74,7 @@ export function createCreatorPreviewController(deps: CreatorPreviewDeps) {
   }
 
   function onFrame(route: AppRoute): void {
-    if (tracker.consume(route)) updateTexture();
+    if ((route !== 'creator' || (deps.isSkinReady?.() ?? true)) && tracker.consume(route)) updateTexture();
     if (route === 'preview') {
       deps.onPreviewFrame();
     } else if (route === 'viewer') {

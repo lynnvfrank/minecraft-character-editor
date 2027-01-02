@@ -171,18 +171,39 @@ export function setVillageHaze(scale: number): void {
 /** How far off the village's sun stands: clear of the tallest roof from any angle. */
 const VILLAGE_SUN_DISTANCE = 45;
 
-let villageLook: 'off' | 'whole' | 'close' = 'off';
+let villageLook = false;
+/** 0 for the whole world, 1 for editing a character up close, and what is between while going from one to the other. */
+let villageClose = 0;
 let plainLight = false;
 
-/** Use the village look (with the 'shader' preset; the others keep their own mood). `close` is for editing a character. */
-export function setVillageLook(look: typeof villageLook): void {
-  if (look === villageLook) return;
-  villageLook = look;
+/** Use the village look (with the 'shader' preset; the others keep their own mood). */
+export function setVillageLook(on: boolean, close = 0): void {
+  if (on === villageLook && close === villageClose) return;
+  villageLook = on;
+  villageClose = close;
   applyLightValues();
 }
 
+const mixColor = (from: number, to: number, t: number): number => mixFrom.setHex(from).lerp(mixTo.setHex(to), t).getHex();
+const mixFrom = new THREE.Color();
+const mixTo = new THREE.Color();
+
+function villageLights(): LightValues {
+  const [from, to, t] = [VILLAGE_LIGHTS, VILLAGE_CLOSE_LIGHTS, villageClose];
+  if (t <= 0) return from;
+  if (t >= 1) return to;
+  const mix = (a: number, b: number) => THREE.MathUtils.lerp(a, b, t);
+  return {
+    envIntensity: mix(from.envIntensity, to.envIntensity),
+    hemi: [mixColor(from.hemi[0], to.hemi[0], t), mixColor(from.hemi[1], to.hemi[1], t), mix(from.hemi[2], to.hemi[2])],
+    sun: [mixColor(from.sun[0], to.sun[0], t), mix(from.sun[1], to.sun[1]), mix(from.sun[2], to.sun[2]), mix(from.sun[3], to.sun[3]), mix(from.sun[4], to.sun[4])],
+    rim: [mixColor(from.rim[0], to.rim[0], t), mix(from.rim[1], to.rim[1])],
+    fill: [mixColor(from.fill[0], to.fill[0], t), mix(from.fill[1], to.fill[1])],
+  };
+}
+
 export function isVillageLookOn(): boolean {
-  return villageLook !== 'off' && !plainLight && currentPreset === 'shader';
+  return villageLook && !plainLight && currentPreset === 'shader';
 }
 
 let rig: LightRig | null = null;
@@ -305,7 +326,7 @@ function tint(color: THREE.Color, hex: number, t: RGB | null): void {
 function applyLightValues(): void {
   if (!rig) return;
   const village = isVillageLookOn();
-  const p = !village ? rig.base : villageLook === 'close' ? VILLAGE_CLOSE_LIGHTS : VILLAGE_LIGHTS;
+  const p = village ? villageLights() : rig.base;
   const { scene, hemi, sun, rim, fill } = rig;
   const dn = dayNight;
   const ambient = (dn ? dn.ambientScale : 1) * (stageBackdrop?.ambientScale ?? 1);
@@ -366,7 +387,7 @@ export function setDayNightLighting(lighting: DayNightLighting | null): void {
  */
 export function suspendDayNightLighting(): () => void {
   const was = dayNight;
-  if (!was && villageLook === 'off') return () => {};
+  if (!was && !villageLook) return () => {};
   dayNight = null;
   plainLight = true;
   applyLightValues();

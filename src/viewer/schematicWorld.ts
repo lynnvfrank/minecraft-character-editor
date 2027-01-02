@@ -5,15 +5,14 @@
  */
 import * as THREE from 'three';
 import { listOf, type LoadedWorld } from '../lib/schematic/packed';
-import type { BlockWorldMesh } from './blockWorldMesh';
-import { DEFAULT_LAMP_EMISSIVE } from './blockWorldMesh';
+import { DEFAULT_LAMP_EMISSIVE, type WorldMesh } from './worldMesh';
 import { lightByVillage, schematicUniforms, setVillageLight, villageUniforms } from './villageLook';
 
 const WATER_COLOR = 0x3f7fd6;
 /** Further than the haze lets anyone see. */
 const HORIZON = 260;
 
-export type SchematicWorldMesh = BlockWorldMesh & {
+export type SchematicWorldMesh = WorldMesh & {
   /** The blocks, for finding the one under the pointer. */
   solid: THREE.Mesh;
 };
