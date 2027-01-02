@@ -152,6 +152,8 @@ import { createTimeOfDayStore } from './state/timeOfDay';
 import { createTimeOfDayPanel } from './ui/timeOfDayPanel';
 import { createWeatherStore } from './state/weather';
 import { createWeatherPanel } from './ui/weatherPanel';
+import { createWorldPanel } from './ui/worldPanel';
+import { listWorlds, loadWorld } from './services/worlds';
 import { createWeatherParticles } from './viewer/weatherParticles';
 import {
   initElectronStatus,
@@ -1173,21 +1175,25 @@ async function main(): Promise<void> {
     if (blockWorld) {
       // Editor (and the camera move into it): keep walls and trees out from between camera and character.
       const editing = route === 'creator' || (route === 'viewer' && getCreatorTransitionInFlight());
-      const char = editing ? getCharacter(getPrimaryCharacterId()) : undefined;
+      const lead = getCharacter(getPrimaryCharacterId());
+      // At home too when the selected character is in a house: then look in through a wide gap.
+      const inside = route === 'viewer' && !editing && !!lead && !!app.tryGet('selection')?.isSelected() && blockWorld.isIndoors(lead.container.position);
+      const char = editing || inside ? lead : undefined;
       if (char) {
         cutawayFocus.copy(char.container.position);
         cutawayFocus.y += 1; // chest height
-        blockWorld.updateCutaway(sceneContext.camera.position, cutawayFocus);
+        blockWorld.updateCutaway(sceneContext.camera.position, cutawayFocus, inside ? 3 : undefined);
       } else {
         blockWorld.updateCutaway(null, null);
       }
     }
     crowd.update(delta, route, !getCreatorTransitionInFlight());
+    blockWorld?.standOnGround(Object.values(sceneContext.characters).map((c) => c.container));
     app.tryGet('selection')?.update(delta, route);
     studioDancers.update(delta, route); // after studio.update: mirrors what it applied this frame
     heldItems.update(route);
     const target = sceneContext.controls.target;
-    setSunFocus(target.x, target.z);
+    setSunFocus(target.x, target.z, sceneContext.camera.position.distanceTo(target), blockWorld?.isShown() ? blockWorld.heightAt(target) : 0);
   }
 
   const armor = createArmorController({
@@ -1285,7 +1291,11 @@ async function main(): Promise<void> {
     },
     getSkinLabel: (path) =>
       outfitResidents.labelOf(path) ?? skinsList.find((s) => s.path === path)?.label ?? path.split('/').pop()?.replace(/[.]png$/i, '') ?? 'Character',
-    roamRadius: blockWorld?.roamRadius ?? DEFAULT_CROWD_CONFIG.edgeRadius + 6,
+    get roamRadius() {
+      return blockWorld?.roamRadius ?? DEFAULT_CROWD_CONFIG.edgeRadius + 6;
+    },
+    surfaceAt: blockWorld?.surfaceAt,
+    heightAt: (p) => (blockWorld?.schematicId ? blockWorld.heightAt(p) : undefined),
     isClickSuppressed: () => villageEditor?.isBuilding() ?? false,
     walkTo: (target) => {
       app.tryGet('characterAI')?.userTookControl();
@@ -1305,6 +1315,22 @@ async function main(): Promise<void> {
     animationManager,
     deselect: () => app.get('selection').deselect(),
   });
+
+  // Worlds made from schematics on this computer, if there are any (scripts/build-worlds.ts).
+  if (blockWorld) {
+    createWorldPanel({
+      storage: getLocalStorage(),
+      list: listWorlds,
+      async show(id) {
+        blockWorld.setSchematicWorld(id ? await loadWorld(id) : null);
+        document.body.dataset.world = id ?? 'village';
+        const { x, z } = blockWorld.spawn;
+        const y = blockWorld.heightAt(blockWorld.spawn) ?? 0;
+        getCharacter(getPrimaryCharacterId())?.container.position.set(x, y, z);
+        app.get('selection').lookAt({ x, y, z });
+      },
+    });
+  }
 
   if (import.meta.env.DEV) {
     installIntroExport({

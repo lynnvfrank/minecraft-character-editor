@@ -45,6 +45,10 @@ export type SelectionControllerDeps = {
   isClickSuppressed?: () => boolean;
   /** Walk the main character to a point on the ground (taking control from the idle AI). */
   walkTo?: (target: THREE.Vector3) => void;
+  /** What a ray from the pointer meets. Default: flat ground at y = 0. */
+  surfaceAt?: (ray: THREE.Ray) => THREE.Vector3 | null;
+  /** Height of the ground, where it is not flat; undefined where nobody can stand. */
+  heightAt?: (p: { x: number; z: number }) => number | undefined;
 };
 
 /** Pointer travel (px) above which a press is a camera drag, not a click. */
@@ -55,9 +59,14 @@ const FOLLOW_RATE = 4;
 const PAN_SPEED = 5;
 /** On select, ease the camera to within this distance if it's farther away. */
 const SELECT_MAX_DISTANCE = 7;
-const HOME_CAMERA_START = new THREE.Vector3(0, 4.5, 12);
+const HOME_CAMERA_START = new THREE.Vector3(6, 5, 11);
 /** Don't let the home camera dip under the ground. */
 const HOME_MAX_POLAR = THREE.MathUtils.degToRad(84);
+/** Never inside a character, never so far that the village is a speck. */
+const HOME_MIN_DISTANCE = 2;
+const HOME_MAX_DISTANCE = 55;
+/** Ground at most this far above what is looked at is a hill to rise over; higher is an upper floor or a roof. */
+const HILL = 6;
 /** How long the right-click walk marker takes to fade out. */
 const WALK_MARKER_SEC = 0.9;
 
@@ -200,13 +209,13 @@ export function createSelectionController(deps: SelectionControllerDeps) {
   const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const raycaster = new THREE.Raycaster();
 
-  /** Where a screen point lands on the ground (y = 0), or null for the sky. */
+  /** Where a screen point lands on the ground, or null for the sky. */
   function groundAt(clientX: number, clientY: number): THREE.Vector3 | null {
     const { camera, renderer } = deps.getSceneContext();
     const rect = renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     raycaster.setFromCamera(ndc, camera);
-    return raycaster.ray.intersectPlane(groundPlane, new THREE.Vector3());
+    return deps.surfaceAt ? deps.surfaceAt(raycaster.ray) : raycaster.ray.intersectPlane(groundPlane, new THREE.Vector3());
   }
 
   function walkToScreenPoint(clientX: number, clientY: number): void {
@@ -218,7 +227,7 @@ export function createSelectionController(deps: SelectionControllerDeps) {
       if (!char) return;
       select(char.id);
     }
-    marker.position.set(target.x, 0.02, target.z);
+    marker.position.set(target.x, target.y + 0.02, target.z);
     markerAge = 0;
     deps.walkTo(target);
   }
@@ -270,19 +279,23 @@ export function createSelectionController(deps: SelectionControllerDeps) {
       (marker.material as THREE.MeshBasicMaterial).opacity = 0.9 * fade;
       marker.scale.setScalar(0.6 + 0.4 * fade);
     }
-    if (char) ring.position.set(char.container.position.x, 0.015, char.container.position.z);
+    if (char) ring.position.copy(char.container.position).setY(char.container.position.y + 0.015);
     if (!home) {
       controls.maxPolarAngle = Math.PI;
+      controls.minDistance = 0;
+      controls.maxDistance = Infinity;
       heldKeys.clear();
       return;
     }
     controls.maxPolarAngle = HOME_MAX_POLAR;
+    controls.minDistance = HOME_MIN_DISTANCE;
+    controls.maxDistance = HOME_MAX_DISTANCE;
     controls.screenSpacePanning = false; // right-drag pans along the ground
     if (deps.getTransitionInFlight()) return;
 
     if (selected && char) {
       // Follow: slide target and camera together so the view keeps its angle.
-      tmp.set(char.container.position.x, 1, char.container.position.z).sub(controls.target);
+      tmp.copy(char.container.position).setY(char.container.position.y + 1).sub(controls.target);
       moveCamera(controls, camera, tmp.multiplyScalar(1 - Math.exp(-FOLLOW_RATE * step)));
       if (zoomTo != null) {
         const offset = camera.position.clone().sub(controls.target);
@@ -310,13 +323,29 @@ export function createSelectionController(deps: SelectionControllerDeps) {
         moveCamera(controls, camera, tmp);
       }
     }
+    // Over hills the view rises and sinks with the ground.
+    const ground = selected ? undefined : deps.heightAt?.(controls.target);
+    if (ground !== undefined) moveCamera(controls, camera, tmp.set(0, (ground + 1 - controls.target.y) * (1 - Math.exp(-FOLLOW_RATE * step)), 0));
     clampTarget(controls, camera);
+    // Never inside a hill.
+    const under = deps.heightAt?.(camera.position);
+    if (under !== undefined && under < controls.target.y + HILL && camera.position.y < under + 0.6) camera.position.y = under + 0.6;
+  }
+
+  /** Look at a place from where the home view starts. */
+  function lookAt(place: { x: number; y: number; z: number }): void {
+    if (deps.getRoute() !== 'viewer') return;
+    const { camera, controls } = deps.getSceneContext();
+    controls.target.set(place.x, place.y + 1, place.z);
+    camera.position.copy(HOME_CAMERA_START).add(tmp.set(place.x, place.y, place.z));
+    controls.update();
   }
 
   syncDom();
 
   return {
     update,
+    lookAt,
     select,
     deselect,
     isSelected: () => selected,

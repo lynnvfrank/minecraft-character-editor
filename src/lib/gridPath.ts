@@ -18,6 +18,11 @@ export type NavGrid = {
   cellSize: number;
   /** 1 = blocked, 0 = walkable; index = row * cols + col. */
   blocked: Uint8Array;
+  /**
+   * For ground that is not flat: which neighbours can be stepped to, as bits (1 = +X, 2 = +Z,
+   * 4 = -X, 8 = -Z). Without it every walkable neighbour can be.
+   */
+  links?: Uint8Array;
 };
 
 export function createNavGrid(
@@ -43,6 +48,12 @@ export function isCellWalkable(grid: NavGrid, col: number, row: number): boolean
   return inBounds(grid, col, row) && grid.blocked[row * grid.cols + col] === 0;
 }
 
+/** Can a walker in this cell step straight to the next one over (one of the four sides)? */
+export function isLinked(grid: NavGrid, col: number, row: number, dc: number, dr: number): boolean {
+  if (!isCellWalkable(grid, col, row) || !isCellWalkable(grid, col + dc, row + dr)) return false;
+  return !grid.links || (grid.links[row * grid.cols + col]! & (dc === 1 ? 1 : dr === 1 ? 2 : dc === -1 ? 4 : 8)) !== 0;
+}
+
 export function cellAt(grid: NavGrid, p: GridXZ): { col: number; row: number } {
   return {
     col: Math.floor((p.x - grid.originX) / grid.cellSize),
@@ -62,6 +73,8 @@ export function isWalkableAt(grid: NavGrid, p: GridXZ): boolean {
   return isCellWalkable(grid, col, row);
 }
 
+const SIDES: readonly (readonly [number, number])[] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
 /**
  * Walkable with `radius` of clearance: the point and the four points `radius` away along X and Z
  * are all on walkable cells. Keeps a character's body out of walls, not just its center.
@@ -69,12 +82,13 @@ export function isWalkableAt(grid: NavGrid, p: GridXZ): boolean {
 export function isClearAt(grid: NavGrid, p: GridXZ, radius: number): boolean {
   if (!isWalkableAt(grid, p)) return false;
   if (radius <= 0) return true;
-  return (
-    isWalkableAt(grid, { x: p.x + radius, z: p.z }) &&
-    isWalkableAt(grid, { x: p.x - radius, z: p.z }) &&
-    isWalkableAt(grid, { x: p.x, z: p.z + radius }) &&
-    isWalkableAt(grid, { x: p.x, z: p.z - radius })
-  );
+  const { col, row } = cellAt(grid, p);
+  return SIDES.every(([dc, dr]) => {
+    const near = cellAt(grid, { x: p.x + dc * radius, z: p.z + dr * radius });
+    if (near.col === col && near.row === row) return true;
+    // A ledge is as good as a wall.
+    return grid.links ? isLinked(grid, col, row, dc, dr) : isCellWalkable(grid, near.col, near.row);
+  });
 }
 
 /** True if a body of `radius` can walk the straight segment a→b without touching a blocked cell. */
@@ -82,9 +96,17 @@ export function hasClearLine(grid: NavGrid, a: GridXZ, b: GridXZ, radius = 0): b
   const len = Math.hypot(b.x - a.x, b.z - a.z);
   const step = grid.cellSize * 0.1;
   const n = Math.max(1, Math.ceil(len / step));
+  let last = cellAt(grid, a);
   for (let i = 0; i <= n; i++) {
     const t = i / n;
-    if (!isClearAt(grid, { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t }, radius)) return false;
+    const p = { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
+    if (!isClearAt(grid, p, radius)) return false;
+    if (!grid.links) continue;
+    const cell = cellAt(grid, p);
+    const dc = Math.sign(cell.col - last.col), dr = Math.sign(cell.row - last.row);
+    if (dc !== 0 && !isLinked(grid, last.col, last.row, dc, 0)) return false;
+    if (dr !== 0 && !isLinked(grid, cell.col, last.row, 0, dr)) return false;
+    last = cell;
   }
   return true;
 }
@@ -190,9 +212,11 @@ function astarCells(grid: NavGrid, start: number, goal: number): number[] | null
     for (const [dc, dr, cost] of DIRS) {
       const nc = cc + dc;
       const nr = cr + dr;
-      if (!isCellWalkable(grid, nc, nr)) continue;
       // No diagonal squeeze past a blocked corner.
-      if (dc !== 0 && dr !== 0 && (!isCellWalkable(grid, cc + dc, cr) || !isCellWalkable(grid, cc, cr + dr))) continue;
+      if (dc !== 0 && dr !== 0) {
+        if (!isLinked(grid, cc, cr, dc, 0) || !isLinked(grid, cc, cr, 0, dr)) continue;
+        if (!isLinked(grid, cc + dc, cr, 0, dr) || !isLinked(grid, cc, cr + dr, dc, 0)) continue;
+      } else if (!isLinked(grid, cc, cr, dc, dr)) continue;
       const ni = nr * grid.cols + nc;
       if (closed[ni]) continue;
       const tentative = g[cur]! + cost;

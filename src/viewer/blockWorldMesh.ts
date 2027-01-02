@@ -6,6 +6,8 @@
  */
 import * as THREE from 'three';
 import type { BlockKind, BlockWorld } from '../domain/blockWorld';
+import { buildLightVolume, type LightBox } from '../lib/lightVolume';
+import { lightByVillage, setVillageLight, villageUniforms } from './villageLook';
 import { waterFaces } from './waterFaces';
 
 type KindStyle = {
@@ -46,6 +48,14 @@ const STYLES: Record<BlockKind, KindStyle> = {
   lamp: { color: 0xffd98a, emissive: 0xffc860, smooth: true },
 };
 
+/** What a kind does to light (lib/lightVolume.ts). Plants are too thin to matter. */
+function lightKind(kind: BlockKind): LightBox['kind'] {
+  if (kind === 'lamp') return 'lamp';
+  if (kind === 'leaves') return 'thin';
+  const clear: BlockKind[] = ['water', 'glass', 'stem', 'flowerRed', 'flowerYellow'];
+  return clear.includes(kind) ? 'clear' : 'solid';
+}
+
 /** Cheap deterministic hash in [0, 1) from a position. */
 function hash3(x: number, y: number, z: number): number {
   const s = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453;
@@ -68,7 +78,8 @@ function createNoiseTexture(): THREE.Texture {
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
+  // Averaged far away, or distant ground shimmers.
+  tex.minFilter = THREE.NearestMipmapLinearFilter;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -81,6 +92,8 @@ export const LAMP_LIGHT_NAME = 'lamp-light';
 
 export type BlockWorldMesh = {
   group: THREE.Group;
+  /** Light everything by this world's own shade and lamps: call when it is the one on screen. */
+  useLight: () => void;
   /**
    * Hide every above-ground block within `radius` of the segment eye→focus (so nothing stands
    * between the camera and the character), or pass null to show everything again.
@@ -112,6 +125,7 @@ export function createBlockWorldMesh(world: BlockWorld): BlockWorldMesh {
     list.push(b);
   }
 
+  const light = buildLightVolume(world.blocks.map((b) => ({ ...b, kind: lightKind(b.kind) })));
   const geometry = new THREE.BoxGeometry(1, 1, 1);
   const noise = createNoiseTexture();
   const disposables: { dispose(): void }[] = [geometry, noise];
@@ -138,6 +152,7 @@ export function createBlockWorldMesh(world: BlockWorld): BlockWorldMesh {
       emissive: style.emissive ?? 0x000000,
       emissiveIntensity: style.emissive ? DEFAULT_LAMP_EMISSIVE : 0,
     });
+    lightByVillage(material, kind === 'water' || kind === 'glass' ? kind : null);
     disposables.push(material);
     if (kind === 'lamp') lampMaterials.push(material);
     if (kind === 'water') {
@@ -206,7 +221,9 @@ export function createBlockWorldMesh(world: BlockWorld): BlockWorldMesh {
 
   function setLampGlow(emissiveIntensity: number): void {
     for (const mat of lampMaterials) mat.emissiveIntensity = emissiveIntensity;
+    // At rest the lamps only look lit; above that they light what is around them.
+    villageUniforms.lampStrength.value = Math.max(0, emissiveIntensity / DEFAULT_LAMP_EMISSIVE - 1);
   }
 
-  return { group, setCutaway, setLampGlow, dispose: () => disposables.forEach((d) => d.dispose()) };
+  return { group, useLight: () => setVillageLight(light), setCutaway, setLampGlow, dispose: () => disposables.forEach((d) => d.dispose()) };
 }

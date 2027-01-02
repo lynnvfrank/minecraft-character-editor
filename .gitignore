@@ -31,3 +31,7 @@ public/wardrobe/daily-dress/
 .local/
 # Armor textures copied from the local Minecraft jar (Mojang assets, never committed)
 public/armor/
+# Worlds built from schematics: bought builds and the game's own block pictures (scripts/build-worlds.ts)
+public/worlds/
+worlds/*.schem
+worlds/*.litematic

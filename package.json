@@ -20,6 +20,7 @@
     "wardrobe:clean": "node scripts/clear-previews.js wardrobe",
     "animations:generate": "node scripts/pack-animations.mjs",
     "assets:generate": "node scripts/generate-skins-manifest.js && node scripts/pack-animations.mjs && npx tsx scripts/generate-wardrobe-parts.ts && node scripts/generate-skin-previews.js && node scripts/extract-armor-textures.mjs",
+    "worlds": "npx tsx scripts/build-worlds.ts",
     "armor:extract": "node scripts/extract-armor-textures.mjs",
     "assets:clean": "npm run wardrobe:clean",
     "electron": "cross-env VITE_SOCKET_ENABLED=true npm run build && electron .",

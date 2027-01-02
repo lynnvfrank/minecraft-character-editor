@@ -13,6 +13,9 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { flipPixelRows } from './captureHelpers';
+import { isVillageLookOn } from './scene';
+import { VILLAGE_TONE } from './villageLook';
+import { drawView } from './villageView';
 
 export type StagePhotoContext = {
   scene: THREE.Scene;
@@ -58,12 +61,15 @@ const OUTPUT_FRAGMENT = /* glsl */ `
   uniform sampler2D tDiffuse;
   #include <tonemapping_pars_fragment>
   #include <colorspace_pars_fragment>
+  ${VILLAGE_TONE}
   varying vec2 vUv;
   void main() {
     vec4 texel = texture2D( tDiffuse, vUv );
     float alpha = clamp( texel.a, 0.0, 1.0 );
     vec3 color = alpha > 0.0 ? texel.rgb / alpha : vec3( 0.0 );
-    #ifdef LINEAR_TONE_MAPPING
+    #ifdef VILLAGE_TONE_MAPPING
+      color = villageTone( color );
+    #elif defined( LINEAR_TONE_MAPPING )
       color = LinearToneMapping( color );
     #elif defined( REINHARD_TONE_MAPPING )
       color = ReinhardToneMapping( color );
@@ -95,7 +101,7 @@ function captureOpaque({ scene, camera, renderer }: StagePhotoContext): HTMLCanv
   const out = newCanvas(source.width, source.height);
   if (!out) return null;
   // Render and copy in the same tick: the drawing buffer is still intact until we yield.
-  renderer.render(scene, camera);
+  drawView({ scene, camera, renderer });
   out.ctx.drawImage(source, 0, 0);
   return out.canvas;
 }
@@ -116,7 +122,8 @@ function captureTransparent({ scene, camera, renderer }: StagePhotoContext): HTM
 
   const defines: Record<string, string> = {};
   const toneDefine = TONE_MAPPING_DEFINES[renderer.toneMapping];
-  if (toneDefine) defines[toneDefine] = '';
+  if (isVillageLookOn()) defines.VILLAGE_TONE_MAPPING = '';
+  else if (toneDefine) defines[toneDefine] = '';
   if (THREE.ColorManagement.getTransfer(renderer.outputColorSpace) === THREE.SRGBTransfer) defines.SRGB_TRANSFER = '';
   const material = new THREE.RawShaderMaterial({
     name: 'StagePhotoOutput',

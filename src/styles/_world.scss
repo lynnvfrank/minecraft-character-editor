@@ -1,0 +1,22 @@
+// World picker: first in the time-of-day pill (see src/ui/worldPanel.ts).
+
+.world-picker {
+  flex: 0 1 auto;
+  min-width: 4.5rem;
+  max-width: 9.5rem;
+  height: 1.75rem;
+  margin-left: -0.3rem;
+  padding: 0 0.4rem;
+  border: 1px solid rgba(var(--fg-rgb), 0.2);
+  border-radius: 999px;
+  background: rgb(var(--panel-rgb));
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+// Build mode paints the village's tiles, so other worlds do without it.
+body[data-world]:not([data-world='village']) .village-build-btn {
+  display: none;
+}

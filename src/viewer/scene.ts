@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { RGB, Vec3 } from '../lib/dayNight';
+import { setVillageSky, villageUniforms } from './villageLook';
 
 export type SceneContext = {
   scene: THREE.Scene;
@@ -30,7 +31,7 @@ export function initScene(
   const aspect = container.clientWidth / container.clientHeight || 1;
   const fov = parseFloat(params.get('fov') || '45');
   const cameraZ = parseFloat(params.get('cameraZ') || '3');
-  const camera = new THREE.PerspectiveCamera(fov, aspect, 0.1, 100);
+  const camera = new THREE.PerspectiveCamera(fov, aspect, 0.1, 200);
   camera.position.set(0, 1.5, cameraZ);
 
   const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -137,6 +138,53 @@ type LightRig = {
 
 type LightValues = Pick<LightingPreset, 'envIntensity' | 'hemi' | 'sun' | 'rim' | 'fill'>;
 
+/**
+ * The village look's lights, in place of the 'shader' preset's while the village shows: a stronger,
+ * warmer sun and less light from everywhere else, so that shadows can be seen (viewer/villageLook.ts).
+ */
+const VILLAGE_LIGHTS: LightValues = {
+  envIntensity: 0.12,
+  hemi: [0xdbe6ff, 0xa89878, 2.1],
+  sun: [0xffe8c2, 4.6, 2.5, 5, 3],
+  rim: [0x9ab8ff, 0.35],
+  fill: [0xfff0e0, 0.35],
+};
+/** The same up close, with softer shadows: a skin's colors have to be easy to judge while editing it. */
+const VILLAGE_CLOSE_LIGHTS: LightValues = {
+  ...VILLAGE_LIGHTS,
+  envIntensity: 0.3,
+  hemi: [0xe6eeff, 0xb8a890, 2.7],
+  sun: [0xffeed6, 3.0, 2.5, 5, 3],
+  fill: [0xfff0e0, 0.9],
+};
+/** Haze starts beyond the usual view and never quite hides the far houses. */
+const VILLAGE_FOG: [number, number] = [20, 95];
+let villageHaze = 1;
+
+/** Move the haze further away for a larger world (1 is the village's). */
+export function setVillageHaze(scale: number): void {
+  if (scale === villageHaze) return;
+  villageHaze = scale;
+  applyLightValues();
+}
+
+/** How far off the village's sun stands: clear of the tallest roof from any angle. */
+const VILLAGE_SUN_DISTANCE = 45;
+
+let villageLook: 'off' | 'whole' | 'close' = 'off';
+let plainLight = false;
+
+/** Use the village look (with the 'shader' preset; the others keep their own mood). `close` is for editing a character. */
+export function setVillageLook(look: typeof villageLook): void {
+  if (look === villageLook) return;
+  villageLook = look;
+  applyLightValues();
+}
+
+export function isVillageLookOn(): boolean {
+  return villageLook !== 'off' && !plainLight && currentPreset === 'shader';
+}
+
 let rig: LightRig | null = null;
 let currentPreset: LightingPresetId = 'shader';
 
@@ -172,8 +220,9 @@ function applyBackground(): void {
   if (scene.fog instanceof THREE.Fog) {
     fogBase ??= [scene.fog.near, scene.fog.far];
     const k = dayNight?.fogScale ?? 1;
-    scene.fog.near = fogBase[0] * k;
-    scene.fog.far = fogBase[1] * k;
+    const [near, far] = isVillageLookOn() ? VILLAGE_FOG.map((n) => n * villageHaze) as [number, number] : fogBase;
+    scene.fog.near = near * k;
+    scene.fog.far = far * k;
   }
 }
 /** The scene fog's own near and far distances (read the first time the background is applied). */
@@ -203,7 +252,7 @@ export function setStageBackdrop(backdrop: StageBackdrop | null): void {
 function applySky(): void {
   if (!rig) return;
   const { scene } = rig;
-  applyBackground();
+  applyLightValues(); // the background too, and the village's sky and haze follow it
   const groundColor = skyTheme && THEMED_PRESETS.has(currentPreset) ? skyTheme.ground : GROUND_DEFAULT_COLOR;
   scene.traverse((obj) => {
     if (obj.name === 'ground' && (obj as THREE.Mesh).isMesh) {
@@ -255,7 +304,8 @@ function tint(color: THREE.Color, hex: number, t: RGB | null): void {
 /** Light colors, strengths and the sun's position: the rig's base values, times day/night if set. */
 function applyLightValues(): void {
   if (!rig) return;
-  const p = rig.base;
+  const village = isVillageLookOn();
+  const p = !village ? rig.base : villageLook === 'close' ? VILLAGE_CLOSE_LIGHTS : VILLAGE_LIGHTS;
   const { scene, hemi, sun, rim, fill } = rig;
   const dn = dayNight;
   const ambient = (dn ? dn.ambientScale : 1) * (stageBackdrop?.ambientScale ?? 1);
@@ -279,9 +329,19 @@ function applyLightValues(): void {
       )
       .normalize()
       .multiplyScalar(dist);
-    sun.position.set(scratchDir.x + sunFocus.x, scratchDir.y, scratchDir.z + sunFocus.z);
+    sun.position.set(scratchDir.x + sunFocus.x, scratchDir.y + sunFocus.y, scratchDir.z + sunFocus.z);
   } else {
-    sun.position.set(p.sun[2] + sunFocus.x, p.sun[3], p.sun[4] + sunFocus.z);
+    sun.position.set(p.sun[2] + sunFocus.x, p.sun[3] + sunFocus.y, p.sun[4] + sunFocus.z);
+  }
+  if (village) {
+    scratchDir.copy(sun.position).sub(sun.target.position.clone().setY(sunFocus.y)).setLength(VILLAGE_SUN_DISTANCE);
+    sun.position.set(scratchDir.x + sunFocus.x, scratchDir.y + sunFocus.y, scratchDir.z + sunFocus.z);
+  }
+  aimShadow();
+  villageUniforms.villageOn.value = village ? 1 : 0;
+  if (village && skyColor) {
+    setVillageSky(skyColor, sun.color, sun.intensity, scratchDir);
+    if (scene.fog) scene.fog.color.copy(villageUniforms.horizonColor.value);
   }
   tint(rim.color, p.rim[0], dn?.ambientTint ?? null);
   rim.intensity = p.rim[1] * ambient;
@@ -301,14 +361,20 @@ export function setDayNightLighting(lighting: DayNightLighting | null): void {
 }
 
 /**
- * Drop day/night for a moment (thumbnail captures render the plain preset) and get back a function
+ * Drop day/night and the village look for a moment (thumbnail captures render the plain preset) and get back a function
  * that puts it back.
  */
 export function suspendDayNightLighting(): () => void {
   const was = dayNight;
-  if (!was) return () => {};
-  setDayNightLighting(null);
-  return () => setDayNightLighting(was);
+  if (!was && villageLook === 'off') return () => {};
+  dayNight = null;
+  plainLight = true;
+  applyLightValues();
+  return () => {
+    dayNight = was;
+    plainLight = false;
+    applyLightValues();
+  };
 }
 
 export function getLightingPreset(): LightingPresetId {
@@ -396,24 +462,55 @@ export function addLights(scene: THREE.Scene, renderer?: THREE.WebGLRenderer): v
   };
 }
 
+/** Half the width the village's shadows cover: as little as the view needs, as that makes them sharper. */
+const SHADOW_REACHES = [5, 9, 15, 24];
+let shadowReach = SHADOW_REACHES[2]!;
+
+/** Fit the shadow camera to the village view, or to one character. */
+function aimShadow(): void {
+  if (!rig) return;
+  const { camera } = rig.sun.shadow;
+  const r = shadowReach;
+  const [left, right, top, bottom, near, far] = isVillageLookOn()
+    ? [-r, r, r, -r, 1, VILLAGE_SUN_DISTANCE * 2]
+    : [-2.5, 2.5, 3, -2, 1, 14];
+  if (camera.left === left && camera.top === top && camera.far === far) return;
+  Object.assign(camera, { left, right, top, bottom, near, far });
+  camera.updateProjectionMatrix();
+}
+
 /** Ground point the sun's shadow frustum is centered on (see setSunFocus). */
-const sunFocus = { x: 0, z: 0 };
+const sunFocus = { x: 0, y: 0, z: 0 };
 
 /**
  * Center the sun's (tight) shadow frustum on a ground point, normally where the camera looks.
  * Keeps shadows crisp anywhere in the home view's creative space, not just at the origin.
  * Shifts the sun by the change in focus so lighting presets keep their direction.
  */
-export function setSunFocus(x: number, z: number): void {
+export function setSunFocus(x: number, z: number, viewDistance = 0, y = 0): void {
   if (!rig) return;
+  if (isVillageLookOn()) {
+    // In steps, so that shadow edges hold still while the view moves.
+    x = Math.round(x);
+    z = Math.round(z);
+    y = Math.round(y);
+    const reach = SHADOW_REACHES.find((r) => r >= viewDistance * 1.3) ?? SHADOW_REACHES[SHADOW_REACHES.length - 1]!;
+    if (reach !== shadowReach) {
+      shadowReach = reach;
+      aimShadow();
+    }
+  }
   const dx = x - sunFocus.x;
+  const dy = y - sunFocus.y;
   const dz = z - sunFocus.z;
-  if (dx === 0 && dz === 0) return;
+  if (dx === 0 && dy === 0 && dz === 0) return;
   sunFocus.x = x;
+  sunFocus.y = y;
   sunFocus.z = z;
   rig.sun.position.x += dx;
+  rig.sun.position.y += dy;
   rig.sun.position.z += dz;
-  rig.sun.target.position.set(x, 1, z);
+  rig.sun.target.position.set(x, y + 1, z);
 }
 
 /** Default on/off for the camera-following light. Set to false to disable at startup. */

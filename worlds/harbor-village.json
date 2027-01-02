@@ -1,0 +1,32 @@
+{
+  "name": "Harbor Village",
+  "size": [124, 116],
+  "land": { "reach": [48, 44] },
+  "seed": 4,
+  "hills": [{ "at": [-27, -25], "top": 11, "radius": 15, "height": 5 }],
+  "plazas": [{ "at": [0, 0], "size": [13, 13], "blocks": ["minecraft:stone_bricks", "minecraft:stone_bricks", "minecraft:cobblestone", "minecraft:andesite", "minecraft:mossy_stone_bricks"] }],
+  "paths": [
+    { "through": [[0, 0], [22, 2], [44, 2]], "width": 3 },
+    { "through": [[0, 0], [0, -28]], "width": 3 },
+    { "through": [[0, 0], [-22, 3], [-36, 8]], "width": 3 },
+    { "through": [[0, 0], [1, 26], [-4, 36]], "width": 3 },
+    { "through": [[-16, 3], [-17, -8], [-25, -14]], "width": 2 }
+  ],
+  "lamps": [[-7, -7], [7, -7], [-7, 7], [7, 7], [20, -1], [33, -1], [-20, 7], [4, 22], [3, -20]],
+  "stamps": [
+    { "stamp": "medieval-houses-1409-", "at": [-28, -24], "faces": "south" },
+    { "stamp": "medieval-houses-4202-", "at": [10, -17], "faces": "west" },
+    { "stamp": "medieval-houses-4243-", "at": [-1, -36], "faces": "south" },
+    { "stamp": "medieval-houses-2208-", "at": [25, -13], "faces": "south" },
+    { "stamp": "medieval-houses-4200-", "at": [-16, 18], "faces": "north" },
+    { "stamp": "medieval-houses-1441-", "at": [17, 17], "faces": "north" },
+    { "stamp": "steps-water-well", "at": [-3, -3] },
+    { "stamp": "details-warm-coral-x86-z23--fruit", "at": [-16, -4], "faces": "south" },
+    { "stamp": "details-denim-yacht-", "at": [13, 2], "faces": "west" },
+    { "stamp": "piers-super-delta-", "at": [51, 2], "water": true, "lift": -7 },
+    { "stamp": "boats-sunny-badger-", "at": [53, -14], "water": true, "lift": -1 },
+    { "stamp": "boats-jade-dune-", "at": [51, 11], "water": true, "lift": -1 }
+  ],
+  "trees": { "stamps": ["tree-oak-1-small", "wild-oak-1-small", "tree-birch-1-small", "tree-birch-2-medium"], "count": 26 },
+  "plants": { "blocks": ["minecraft:short_grass", "minecraft:short_grass", "minecraft:short_grass", "minecraft:poppy", "minecraft:dandelion", "minecraft:oxeye_daisy", "minecraft:cornflower"], "share": 0.13 }
+}

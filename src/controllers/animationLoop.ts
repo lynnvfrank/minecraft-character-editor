@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import { logger } from '../lib';
+import { drawView } from '../viewer/villageView';
 import type { CharacterState } from './characterTypes';
 
 export type AnimationLoopDeps = {
@@ -151,7 +152,7 @@ export function createAnimationLoopController(deps: AnimationLoopDeps): Animatio
     characterAI?.update(delta);
     onWorldUpdate?.(delta, getRoute());
     ctx.controls.update();
-    ctx.renderer.render(ctx.scene, ctx.camera);
+    drawView(ctx);
 
     logStepFrame(delta);
   }
@@ -175,7 +176,7 @@ export function createAnimationLoopController(deps: AnimationLoopDeps): Animatio
     onCameraUpdate?.(realDelta, route);
     ctx.controls.update();
     beforeRender?.(route);
-    ctx.renderer.render(ctx.scene, ctx.camera);
+    drawView(ctx);
   }
 
   return {
