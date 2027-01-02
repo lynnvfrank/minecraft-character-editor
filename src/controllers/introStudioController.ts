@@ -5,6 +5,7 @@
  * .intro files, opened from and exported to disk. ui/studioIntrosPanel.ts is
  * its panel; the routine itself stays in the studio panel, reached through `routine`.
  */
+import { INTRO_STYLES } from '../domain/introStyles';
 import { createSubscribable, type Unsubscribe } from '../lib/subscribable';
 import { stepStart, toRoutineSteps, toSavedSteps, hasBlend, totalDuration, type RoutineStep } from '../animation/studioRoutine';
 import { fillShots, type Shot } from '../animation/introCamera';
@@ -311,10 +312,13 @@ export function createIntroStudioController(deps: IntroStudioDeps) {
       });
     },
 
-    /** Start with no steps, for any outfit, on whoever is on stage now. */
-    startNew(): Promise<boolean> {
+    /** Start with no steps, or from a ready-made introduction, for any outfit, on whoever is on stage now. */
+    startNew(styleId?: string): Promise<boolean> {
+      const style = INTRO_STYLES.find((s) => s.id === styleId);
       return run('loading', 'Starting a new intro…', async () => {
-        await stage({ label: copyLabel('New intro', intros.map((i) => i.label)), steps: [] }, undefined);
+        const { steps, camera, slow, music, backdrop } = style ?? { steps: [] };
+        const dancers = style?.dancers && { ...style.dancers, skins: [] };
+        await stage({ label: copyLabel(style?.label ?? 'New intro', intros.map((i) => i.label)), steps, camera, slow, music, backdrop, dancers }, undefined);
         openId = null;
         clip = null;
         dirty = false;

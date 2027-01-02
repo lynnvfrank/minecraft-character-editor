@@ -147,6 +147,13 @@ The Studio's Intros section (dev server only) has both:
   speed that fits every frame is used, up to 60 a second; frames that last longer are repeated.
 - The same limits as the mod: 2048 pixels a side and 1800 frames.
 
+## Ready-made introductions
+
+**New intro** starts empty or from one of `src/domain/introStyles.ts`: whole intros with moves, camera,
+slow motion, music and dancers. Starting one copies it; it is an ordinary intro from then on. Leave
+0.3 seconds at the end of a move that should not start over, because it keeps going while the next
+one fades in.
+
 ## The timeline
 
 Along the bottom of the Studio: steps, camera shots and backup dancers on one ruler. What it shows

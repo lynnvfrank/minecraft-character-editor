@@ -40,7 +40,8 @@ export function routineMomentAt(
     weights = routineWeightsAt(steps, at, rest);
     times = new Map([...weights.keys()].map((name) => [name, times.get(name) ?? 0]));
     if (step?.type !== 'blend') return;
-    for (const l of step.layers) if (l.at != null && times.has(l.name)) times.set(l.name, Math.min(l.at, clipLength(l.name)));
+    // Also for clips that have no weight yet, at the very start of a crossfade.
+    for (const l of step.layers) if (l.at != null) times.set(l.name, Math.min(l.at, clipLength(l.name)));
   };
   const advance = (from: number, to: number) => {
     const sec = slow.length ? danceTimeAt(slow, to) - danceTimeAt(slow, from) : to - from;

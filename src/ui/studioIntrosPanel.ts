@@ -7,6 +7,7 @@
  */
 import type { DailyIntro, IntroCameraKey, IntroClip, IntroOutfit } from '../domain/dailyIntro';
 import { outfitSkinPath } from '../domain/dailyIntro';
+import { INTRO_STYLES } from '../domain/introStyles';
 import type { GroupDanceSettings } from '../domain/groupDance';
 import { createCollapsibleSection, mountStudioSection } from './collapsibleSection';
 
@@ -35,7 +36,7 @@ export type StudioIntrosApi = {
   };
   subscribe: (listener: () => void) => () => void;
   open: (id: string) => Promise<boolean>;
-  startNew: () => Promise<boolean>;
+  startNew: (styleId?: string) => Promise<boolean>;
   openFile: (file: Blob) => Promise<boolean>;
   exportFile: (as?: 'intro' | 'apng') => Promise<boolean>;
   closeClip: () => void;
@@ -74,7 +75,7 @@ function group(label: string, options: readonly HTMLOptionElement[]): HTMLOptGro
   return g;
 }
 
-export function createStudioIntrosPanel(deps: { mount: HTMLElement | null; castMount: HTMLElement | null; intros: StudioIntrosApi }) {
+export function createStudioIntrosPanel(deps: { mount: HTMLElement | null; castMount: HTMLElement | null; intros: StudioIntrosApi; play: () => void }) {
   const { intros } = deps;
   const section = createCollapsibleSection({
     id: 'intros',
@@ -106,10 +107,31 @@ export function createStudioIntrosPanel(deps: { mount: HTMLElement | null; castM
     openSel.value = intros.getSnapshot().openId ?? '';
     if (id) leave(() => void intros.open(id));
   });
-  const newBtn = button('＋ New intro', 'Start a dance of your own with no moves in it yet', () =>
-    leave(() => void intros.startNew().then((ok) => ok && nameInput.select()))
-  );
+  const newBtn = button('＋ New intro', 'Start empty, or from a ready-made introduction', () => showStyles(styleBox.hidden));
   newBtn.id = 'studio-intro-new';
+  const styleBox = el('div', 'studio-intro-styles');
+  styleBox.id = 'studio-intro-styles';
+  styleBox.setAttribute('role', 'group');
+  styleBox.setAttribute('aria-label', 'Start from');
+  function showStyles(show: boolean): void {
+    styleBox.hidden = !show;
+    newBtn.setAttribute('aria-expanded', String(show));
+  }
+  const styleBtn = (icon: string, label: string, hint: string, go: () => Promise<unknown>) => {
+    const b = button('', hint, () => {
+      leave(() => {
+        showStyles(false);
+        void go();
+      });
+    }, 'studio-btn studio-intro-style');
+    b.append(el('span', 'studio-intro-style-icon', icon), el('strong', '', label), el('span', 'studio-intro-style-hint', hint));
+    return b;
+  };
+  styleBox.append(
+    styleBtn('＋', 'Empty', 'No moves yet: make it all yourself', () => intros.startNew().then((ok) => ok && nameInput.select())),
+    ...INTRO_STYLES.map((s) => styleBtn(s.icon, s.label, s.hint, () => intros.startNew(s.id).then((ok) => ok && deps.play())))
+  );
+  showStyles(false);
   const forSel = select('studio-intro-for');
   forSel.addEventListener('change', () => intros.setShared(forSel.value === 'any'));
   const skinSel = select('studio-intro-skin');
@@ -213,6 +235,7 @@ export function createStudioIntrosPanel(deps: { mount: HTMLElement | null; castM
 
   section.body.append(
     row(newBtn),
+    styleBox,
     field('Open', openSel),
     field('Name', nameInput),
     field('Dancer', skinSel),
@@ -306,7 +329,7 @@ export function createStudioIntrosPanel(deps: { mount: HTMLElement | null; castM
     });
 
     const busy = s.busy !== null;
-    for (const control of [newBtn, openSel, skinSel, forSel, saveBtn, copyBtn, deleteBtn, openFileBtn, exportBtn, animateBtn]) control.disabled = busy;
+    for (const control of [newBtn, ...styleBox.querySelectorAll('button'), openSel, skinSel, forSel, saveBtn, copyBtn, deleteBtn, openFileBtn, exportBtn, animateBtn]) control.disabled = busy;
     const open = s.intros.find((i) => i.id === s.openId);
     saveBtn.disabled ||= s.length === 0;
     saveBtn.textContent = open && !s.dirty ? 'Saved' : 'Save';
