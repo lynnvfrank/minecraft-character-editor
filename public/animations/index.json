@@ -323,5 +323,135 @@
     "path": "/animations/animations.glb",
     "key": "tread-water",
     "label": "Tread Water"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "wake-up",
+    "label": "Wake Up"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "yes",
+    "label": "Yes"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "no",
+    "label": "No"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "arms-folded",
+    "label": "Arms Folded"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "phone-call",
+    "label": "Phone Call"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "snack",
+    "label": "Snack"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "throw",
+    "label": "Throw"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "open-chest",
+    "label": "Open Chest"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "carry",
+    "label": "Carry"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "harvest",
+    "label": "Harvest"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "plant-seed",
+    "label": "Plant a Seed"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "watering",
+    "label": "Water Plants"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "chop-wood",
+    "label": "Chop Wood"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "slide",
+    "label": "Slide"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "ninja-jump",
+    "label": "Ninja Jump"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "hook",
+    "label": "Hook"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "knockback",
+    "label": "Knockback"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "zombie",
+    "label": "Zombie"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "zombie-walk",
+    "label": "Zombie Walk"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "zombie-swipe",
+    "label": "Zombie Swipe"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "hold-lantern",
+    "label": "Hold Lantern"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "sword-combo",
+    "label": "Sword Combo"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "sword-heavy",
+    "label": "Big Sword Combo"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "sword-block",
+    "label": "Sword Block"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "sword-dash",
+    "label": "Sword Dash"
+  },
+  {
+    "path": "/animations/animations.glb",
+    "key": "shield-up",
+    "label": "Shield Up"
   }
 ]
