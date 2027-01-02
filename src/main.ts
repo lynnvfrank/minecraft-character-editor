@@ -988,7 +988,7 @@ async function main(): Promise<void> {
       getLibrarySkins: () => skinsList,
       stopTurntable: () => studioStage.setTurntable(false),
     });
-    createStudioIntrosPanel({ mount: document.getElementById('studio-panel'), castMount: dancersPanel.body, intros });
+    createStudioIntrosPanel({ mount: document.getElementById('studio-panel'), castMount: dancersPanel.body, intros, play: () => studioTimeline.togglePlay() });
     void intros.load();
   }
   const studioTimeline = createStudioTimelineController({

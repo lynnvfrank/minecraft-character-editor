@@ -57,3 +57,13 @@ test('before the start the first clips are wound back, and the end shows the las
   assert.deepEqual([...routineMomentAt(steps, 99, clipLength).weights.keys()].sort(), ['spin', 'wave']);
   assert.equal(routineMomentAt([], 1, clipLength).weights.size, 0);
 });
+
+test('a move that starts exactly on a frame still starts where its step says', () => {
+  const mixer = new THREE.AnimationMixer(new THREE.Object3D());
+  const actions = Object.fromEntries(['clap', 'spin'].map((name) => [name, mixer.clipAction(new THREE.AnimationClip(name, LENGTHS[name], []))]));
+  const two = [blend(1, { name: 'clap', weight: 1 }), blend(1, { name: 'spin', weight: 1, at: 1.2 })];
+  applyClipWeights(actions, routineWeightsAt(two, 1));
+  seekStepClips(actions, two[1]);
+  applyClipWeights(actions, routineWeightsAt(two, 1.0625));
+  assert.equal(actions.spin!.time, 1.2);
+});

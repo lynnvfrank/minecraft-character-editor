@@ -8,18 +8,20 @@ import type { RoutineStep } from './studioRoutine';
 
 type Actions = Record<string, THREE.AnimationAction>;
 
+function start(action: THREE.AnimationAction): void {
+  action.reset();
+  action.setLoop(THREE.LoopRepeat, Infinity);
+  action.clampWhenFinished = false;
+  action.play();
+}
+
 /** Clips with a weight loop at that weight and speed; the others stop. */
 export function applyClipWeights(actions: Actions, weights: ReadonlyMap<string, ResolvedLayer>): void {
   for (const [key, action] of Object.entries(actions)) {
     const r = weights.get(key);
     // isScheduled, not isRunning: a clip held at speed 0 counts as not running and would restart.
     if (r) {
-      if (!action.isScheduled()) {
-        action.reset();
-        action.setLoop(THREE.LoopRepeat, Infinity);
-        action.clampWhenFinished = false;
-        action.play();
-      }
+      if (!action.isScheduled()) start(action);
       action.enabled = true;
       action.paused = false;
       action.setEffectiveTimeScale(r.timeScale);
@@ -35,6 +37,12 @@ export function seekStepClips(actions: Actions, step: RoutineStep | undefined): 
   if (step?.type !== 'blend') return;
   for (const layer of step.layers) {
     const action = actions[layer.name];
-    if (action && layer.at != null) action.time = Math.min(layer.at, action.getClip().duration);
+    if (!action || layer.at == null) continue;
+    // At the very start of a crossfade the clip has no weight yet; starting it later would rewind it.
+    if (!action.isScheduled()) {
+      start(action);
+      action.setEffectiveWeight(0);
+    }
+    action.time = Math.min(layer.at, action.getClip().duration);
   }
 }

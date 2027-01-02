@@ -14,6 +14,40 @@
   }
 }
 
+.studio-intro-styles {
+  display: grid;
+  gap: 0.3rem;
+  margin-top: 0.4rem;
+
+  &[hidden] {
+    display: none;
+  }
+
+  & + .studio-row {
+    margin-top: 0.4rem;
+  }
+}
+
+.studio-btn.studio-intro-style {
+  display: grid;
+  grid-template-columns: 1.6rem 1fr;
+  align-items: center;
+  height: auto;
+  padding: 0.35rem 0.5rem;
+  text-align: left;
+  white-space: normal;
+}
+
+.studio-intro-style-icon {
+  grid-row: span 2;
+  font-size: 1.1rem;
+}
+
+.studio-intro-style-hint {
+  font-size: 0.75rem;
+  opacity: 0.75;
+}
+
 .studio-intros-ask {
   margin-top: 0.45rem;
   padding: 0.5rem;
