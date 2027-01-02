@@ -136,6 +136,9 @@ export const schematicUniforms = {
   cutRadius: { value: 0 },
 };
 
+/** Blocks whose middle is this near to the camera are left out. */
+const EYE_ROOM = 1.5;
+
 const SCHEMATIC = /* glsl */ `
   uniform float lampGlow;
   uniform vec3 cutEye;
@@ -143,7 +146,7 @@ const SCHEMATIC = /* glsl */ `
   uniform float cutRadius;
   varying float faceGlow;
   /** Right around the camera, so that it can be among branches or in a wall and still see. Not the ground under it. */
-  bool isAtEye(vec3 middle) { return middle.y > cameraPosition.y - 1.0 && distance(middle, cameraPosition) < 2.5; }
+  bool isAtEye(vec3 middle) { return middle.y > cameraPosition.y - 1.0 && distance(middle, cameraPosition) < ${EYE_ROOM.toFixed(1)}; }
   bool isCutAway(vec3 middle) {
     vec3 along = cutFocus - cutEye;
     float t = dot(middle - cutEye, along) / dot(along, along);
@@ -151,6 +154,19 @@ const SCHEMATIC = /* glsl */ `
     return t < 0.96 && middle.y > cutFocus.y - 0.9 && distance(middle, cutEye + along * max(t, 0.0)) < cutRadius;
   }
 `;
+
+const along = new THREE.Vector3();
+const nearest = new THREE.Vector3();
+
+/** Is the block around `middle` left out of the picture seen from `eye`? As in the shader above. */
+export function isLeftOut(middle: THREE.Vector3, eye: THREE.Vector3): boolean {
+  if (middle.y > eye.y - 1 && middle.distanceTo(eye) < EYE_ROOM) return true;
+  const { cutEye: { value: from }, cutFocus: { value: focus }, cutRadius: { value: radius } } = schematicUniforms;
+  if (radius <= 0) return false;
+  along.subVectors(focus, from);
+  const t = nearest.subVectors(middle, from).dot(along) / along.lengthSq();
+  return t < 0.96 && middle.y > focus.y - 0.9 && middle.distanceTo(nearest.copy(from).addScaledVector(along, Math.max(t, 0))) < radius;
+}
 
 /** Light a block material by the volume. `shiny` is for the see-through ones. */
 export function lightByVillage(material: THREE.MeshStandardMaterial, shiny: 'water' | 'glass' | null = null, schematic = false): void {

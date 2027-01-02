@@ -4,9 +4,9 @@
  * setDayNightLighting), lights the village lamps after dusk, and runs the auto-cycle.
  *
  * Day/night *modulates* the active lighting preset rather than replacing it: tints and scales on
- * the preset's own colors and strengths, all neutral at midday. It applies on the home route only
- * and hands the plain preset back the moment the route changes, so the creator, preview and studio
- * are lit exactly as they are without it (thumbnail captures also suspend it themselves).
+ * the preset's own colors and strengths, all neutral at midday. Going into the creator it fades to
+ * that midday (`close` 1), because skins have to be easy to judge there, and back again at home.
+ * Preview and studio get the plain preset (thumbnail captures also suspend it themselves).
  */
 import * as THREE from 'three';
 import {
@@ -18,8 +18,8 @@ import {
   type SkyState,
 } from '../lib/dayNight';
 import { applyWeatherToSky, type WeatherLevels } from '../lib/weather';
-import { setDayNightLighting } from '../viewer/scene';
-import { DEFAULT_LAMP_EMISSIVE, LAMP_LIGHT_NAME } from '../viewer/blockWorldMesh';
+import { setDayNightLighting, type DayNightLighting } from '../viewer/scene';
+import { DEFAULT_LAMP_EMISSIVE, LAMP_LIGHT_NAME } from '../viewer/worldMesh';
 
 type Route = 'creator' | 'viewer' | 'preview' | 'studio';
 
@@ -30,7 +30,7 @@ export type DayNightControllerDeps = {
     setTime: (time: number, save?: boolean) => void;
     persist: () => void;
   };
-  /** The village's lamps (omit with `?world=0`: the sky and lights still change). */
+  /** The world's lamps (omit with `?world=0`: the sky and lights still change). */
   lamps?: {
     /** Read again after refreshLamps (a getter is fine). */
     positions: readonly { x: number; y: number; z: number }[];
@@ -59,12 +59,32 @@ const LAMP_EMISSIVE_NIGHT = 2.4;
 /** While Auto runs, write the time to storage this often (not every frame). */
 const AUTO_SAVE_SECONDS = 5;
 
+/** `lighting` moved toward midday, which changes nothing about the preset: 0 is as given, 1 is midday. */
+export function towardMidday(lighting: DayNightLighting, t: number): DayNightLighting {
+  if (t <= 0) return lighting;
+  const to = (value: number, plain = 1) => value + (plain - value) * t;
+  const tint = ([r, g, b]: readonly [number, number, number]): [number, number, number] => [to(r), to(g), to(b)];
+  const [x, y, z] = lighting.lightDirection.map((v, i) => to(v, lighting.referenceDirection[i])) as [number, number, number];
+  const length = Math.hypot(x, y, z) || 1;
+  return {
+    ...lighting,
+    skyScale: tint(lighting.skyScale),
+    lightDirection: [x / length, y / length, z / length],
+    presetDirection: to(lighting.presetDirection),
+    sunTint: tint(lighting.sunTint),
+    sunScale: to(lighting.sunScale),
+    ambientTint: tint(lighting.ambientTint),
+    ambientScale: to(lighting.ambientScale),
+    fogScale: to(lighting.fogScale ?? 1),
+  };
+}
+
 export type DayNightController = ReturnType<typeof createDayNightController>;
 
 export function createDayNightController(deps: DayNightControllerDeps) {
   const { scene, store, lamps = null, weather = null, dayLengthSeconds = DEFAULT_DAY_LENGTH_SECONDS } = deps;
 
-  /** Lamp lights are made the first time the village shows at home, so other routes never pay for them. */
+  /** Lamp lights are made the first time the world shows. */
   let lampLights: THREE.PointLight[] | null = null;
   function ensureLampLights(): THREE.PointLight[] {
     if (lampLights) return lampLights;
@@ -83,19 +103,20 @@ export function createDayNightController(deps: DayNightControllerDeps) {
     return lampLights;
   }
 
-  function applyLamps(glow: number, lightsOn: boolean): void {
-    lamps?.setGlow(lightsOn ? THREE.MathUtils.lerp(LAMP_EMISSIVE_DAY, LAMP_EMISSIVE_NIGHT, glow) : DEFAULT_LAMP_EMISSIVE);
+  function applyLamps(glow: number, lightsOn: boolean, close = 0): void {
+    const emissive = THREE.MathUtils.lerp(LAMP_EMISSIVE_DAY, LAMP_EMISSIVE_NIGHT, glow);
+    lamps?.setGlow(lightsOn ? THREE.MathUtils.lerp(emissive, DEFAULT_LAMP_EMISSIVE, close) : DEFAULT_LAMP_EMISSIVE);
     if (!lightsOn && !lampLights) return;
     for (const light of ensureLampLights()) {
-      // Visible for the whole home visit, not just at night: showing or hiding a light makes
-      // three.js rebuild every material's shader, which would hitch at each dusk and dawn.
+      // Visible whenever the world is, not just at night: showing or hiding a light makes three.js
+      // rebuild every material's shader, which would hitch at each dusk, and on the way to the creator.
       light.visible = lightsOn;
-      light.intensity = lightsOn ? LAMP_LIGHT_INTENSITY * glow : 0;
+      light.intensity = lightsOn ? LAMP_LIGHT_INTENSITY * glow * (1 - close) : 0;
     }
   }
 
-  function applySky(s: SkyState, fogScale: number): void {
-    setDayNightLighting({
+  function applySky(s: SkyState, fogScale: number, close: number): void {
+    setDayNightLighting(towardMidday({
       // The sky color is defined against a clear midday; scale whatever sky the preset/theme has.
       skyScale: [
         s.skyColor[0] / DAY_SKY_COLOR[0],
@@ -110,7 +131,7 @@ export function createDayNightController(deps: DayNightControllerDeps) {
       ambientTint: s.ambientTint,
       ambientScale: s.ambientIntensity,
       fogScale,
-    });
+    }, close));
   }
 
   let applied = false;
@@ -118,6 +139,7 @@ export function createDayNightController(deps: DayNightControllerDeps) {
   let appliedLampsShown: boolean | null = null;
   let appliedRain = 0;
   let appliedSnow = 0;
+  let appliedClose = 0;
   let sinceSave = 0;
 
   /** Give the scene back to the plain lighting preset. */
@@ -134,14 +156,17 @@ export function createDayNightController(deps: DayNightControllerDeps) {
     }
   }
 
-  /** Per frame (after the block world's own update, so its visibility is current). */
-  function update(delta: number, route: Route): void {
-    if (route !== 'viewer') {
+  /**
+   * Per frame (after the block world's own update, so its visibility is current). `close` is how far
+   * the view is into the creator: 0 at home, 1 in the creator.
+   */
+  function update(delta: number, route: Route, close = 0): void {
+    if (route !== 'viewer' && route !== 'creator') {
       release();
       return;
     }
     const { auto, time: before } = store.get();
-    if (auto && delta > 0) {
+    if (auto && delta > 0 && route === 'viewer') {
       store.setTime(advanceTimeOfDay(before, delta, dayLengthSeconds), false);
       sinceSave += delta;
       if (sinceSave >= AUTO_SAVE_SECONDS) {
@@ -155,23 +180,23 @@ export function createDayNightController(deps: DayNightControllerDeps) {
     const rain = levels?.rain ?? 0;
     const snow = levels?.snow ?? 0;
     const sameWeather = rain === appliedRain && snow === appliedSnow;
-    if (applied && time === appliedTime && lampsShown === appliedLampsShown && sameWeather) return;
+    if (applied && time === appliedTime && lampsShown === appliedLampsShown && sameWeather && close === appliedClose) return;
     applied = true;
     appliedTime = time;
     appliedLampsShown = lampsShown;
     appliedRain = rain;
     appliedSnow = snow;
+    appliedClose = close;
     const s = skyStateAt(time);
     // Clear weather gives back `s` itself and a fog scale of 1: exactly the plain day/night.
     const overcast = levels ? applyWeatherToSky(s, levels) : null;
-    applySky(overcast?.sky ?? s, overcast?.fogScale ?? 1);
-    applyLamps(s.lampGlow, lampsShown);
+    applySky(overcast?.sky ?? s, overcast?.fogScale ?? 1, close);
+    applyLamps(s.lampGlow, lampsShown, close);
   }
 
   /**
-   * The village was repainted (Build mode): lamps moved, and the lamp blocks are new meshes. Drop
-   * the point lights (remade on the next frame for the lamps nearest the plaza; the rest glow
-   * through their emissive blocks) and reapply the glow.
+   * Another world is on, with its own lamps. Drop the point lights (remade on the next frame for the
+   * lamps nearest the middle; the rest glow through their emissive blocks) and reapply the glow.
    */
   function refreshLamps(): void {
     for (const light of lampLights ?? []) {

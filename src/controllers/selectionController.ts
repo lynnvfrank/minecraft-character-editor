@@ -41,12 +41,12 @@ export type SelectionControllerDeps = {
   getSkinLabel: (skinPath: string) => string;
   /** Keep the camera target within this radius of the origin. */
   roamRadius: number;
-  /** True while clicks on the ground mean something else (Build mode paints): no select/deselect. */
-  isClickSuppressed?: () => boolean;
   /** Walk the main character to a point on the ground (taking control from the idle AI). */
   walkTo?: (target: THREE.Vector3) => void;
   /** What a ray from the pointer meets. Default: flat ground at y = 0. */
   surfaceAt?: (ray: THREE.Ray) => THREE.Vector3 | null;
+  /** Can a point be seen from the camera, or are there blocks in front of it? Default: always. */
+  isInSight?: (eye: THREE.Vector3, point: THREE.Vector3) => boolean;
   /** Height of the ground, where it is not flat; undefined where nobody can stand. */
   heightAt?: (p: { x: number; z: number }) => number | undefined;
 };
@@ -55,6 +55,8 @@ export type SelectionControllerDeps = {
 const CLICK_SLOP_PX = 6;
 /** Approximate character height in world units (feet at y=0). */
 const CHARACTER_HEIGHT = 1.9;
+/** Heights on a character of which one has to be seen for a click to count: head, chest, legs. */
+const SEEN_AT = [1.7, 1.1, 0.4];
 const FOLLOW_RATE = 4;
 const PAN_SPEED = 5;
 /** On select, ease the camera to within this distance if it's farther away. */
@@ -67,6 +69,8 @@ const HOME_MIN_DISTANCE = 2;
 const HOME_MAX_DISTANCE = 55;
 /** Ground at most this far above what is looked at is a hill to rise over; higher is an upper floor or a roof. */
 const HILL = 6;
+/** How quickly the camera rises out of a hill. At once, it would jump at every edge. */
+const LIFT_RATE = 8;
 /** How long the right-click walk marker takes to fade out. */
 const WALK_MARKER_SEC = 0.9;
 
@@ -150,7 +154,7 @@ export function createSelectionController(deps: SelectionControllerDeps) {
     syncDom();
   }
 
-  /** Character under a screen point: nearest to the click among feet-to-head screen segments. */
+  /** Character under a screen point, by their feet-to-head lines on screen. Never one behind blocks. */
   function pick(clientX: number, clientY: number): string | null {
     const { camera, renderer, characters } = deps.getSceneContext();
     const rect = renderer.domElement.getBoundingClientRect();
@@ -158,12 +162,12 @@ export function createSelectionController(deps: SelectionControllerDeps) {
       const p = v.clone().project(camera);
       return { x: rect.left + ((p.x + 1) / 2) * rect.width, y: rect.top + ((1 - p.y) / 2) * rect.height, z: p.z };
     };
-    let best: { id: string; score: number; depth: number } | null = null;
+    const near: { id: string; score: number; depth: number; base: THREE.Vector3 }[] = [];
     for (const char of Object.values(characters)) {
       if (!char.container.visible) continue;
       const base = char.container.position;
-      const feet = toScreen(new THREE.Vector3(base.x, 0.05, base.z));
-      const head = toScreen(new THREE.Vector3(base.x, CHARACTER_HEIGHT, base.z));
+      const feet = toScreen(new THREE.Vector3(base.x, base.y + 0.05, base.z));
+      const head = toScreen(new THREE.Vector3(base.x, base.y + CHARACTER_HEIGHT, base.z));
       if (feet.z > 1 || head.z > 1) continue; // behind the camera
       const segX = head.x - feet.x;
       const segY = head.y - feet.y;
@@ -174,12 +178,13 @@ export function createSelectionController(deps: SelectionControllerDeps) {
       const halfWidth = Math.max(10, Math.sqrt(lenSq) * 0.2);
       const score = Math.hypot(dx, dy) / halfWidth;
       if (score > 1) continue;
-      const depth = camera.position.distanceTo(base);
-      if (!best || depth < best.depth - 0.5 || (Math.abs(depth - best.depth) <= 0.5 && score < best.score)) {
-        best = { id: char.id, score, depth };
-      }
+      near.push({ id: char.id, score, depth: camera.position.distanceTo(base), base });
     }
-    return best?.id ?? null;
+    // The one in front, but of two side by side the one that was clicked.
+    near.sort((a, b) => (Math.abs(a.depth - b.depth) > 0.5 ? a.depth - b.depth : a.score - b.score));
+    const inSight = (base: THREE.Vector3) =>
+      SEEN_AT.some((up) => deps.isInSight?.(camera.position, tmp.copy(base).setY(base.y + up)) ?? true);
+    return near.find(({ base }) => inSight(base))?.id ?? null;
   }
 
   // --- Input ---
@@ -194,7 +199,7 @@ export function createSelectionController(deps: SelectionControllerDeps) {
     if (!start || start.id !== e.pointerId || start.button !== e.button) return;
     // Further than this is a camera drag (right-drag pans), not a click.
     if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > CLICK_SLOP_PX) return;
-    if (deps.getRoute() !== 'viewer' || deps.getTransitionInFlight() || deps.isClickSuppressed?.()) return;
+    if (deps.getRoute() !== 'viewer' || deps.getTransitionInFlight()) return;
     if (start.button === 2) {
       walkToScreenPoint(e.clientX, e.clientY);
       return;
@@ -327,9 +332,11 @@ export function createSelectionController(deps: SelectionControllerDeps) {
     const ground = selected ? undefined : deps.heightAt?.(controls.target);
     if (ground !== undefined) moveCamera(controls, camera, tmp.set(0, (ground + 1 - controls.target.y) * (1 - Math.exp(-FOLLOW_RATE * step)), 0));
     clampTarget(controls, camera);
-    // Never inside a hill.
-    const under = deps.heightAt?.(camera.position);
-    if (under !== undefined && under < controls.target.y + HILL && camera.position.y < under + 0.6) camera.position.y = under + 0.6;
+    // Out of any hill. Not with someone selected: what is in front of them is left out anyway, and
+    // next to a cliff or an upper floor the view would be thrown up onto it.
+    const under = selected ? undefined : deps.heightAt?.(camera.position);
+    if (under !== undefined && under < controls.target.y + HILL && camera.position.y < under + 0.6)
+      camera.position.y += (under + 0.6 - camera.position.y) * (1 - Math.exp(-LIFT_RATE * step));
   }
 
   /** Look at a place from where the home view starts. */
