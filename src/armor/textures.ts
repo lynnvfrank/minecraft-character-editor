@@ -4,7 +4,8 @@
  * masks multiplied by a dye color. Everything is cached per combination.
  */
 import * as THREE from 'three';
-import { ARMOR_BASE_URL, DYE_COLORS, type DyeId } from './catalog';
+import { ARMOR_BASE_URL, DYE_COLORS, getShownArmorLook, type DyeId } from './catalog';
+import { texturePath } from './looks';
 
 const images = new Map<string, Promise<HTMLImageElement>>();
 const textures = new Map<string, Promise<THREE.Texture>>();
@@ -53,8 +54,9 @@ function cached(key: string, make: () => Promise<THREE.Texture>): Promise<THREE.
   return p;
 }
 
-/** A texture file from public/armor as it is. */
-export function armorTexture(path: string): Promise<THREE.Texture> {
+/** A texture file from public/armor as it is, in the armor style being shown. */
+export function armorTexture(file: string): Promise<THREE.Texture> {
+  const path = texturePath(getShownArmorLook(), file);
   return cached(path, async () => pixelTexture(await loadImage(path)));
 }
 
@@ -91,7 +93,7 @@ export function applyPalette(image: ImageData, key: ImageData, palette: ImageDat
 
 /** Trim pattern texture (`leggings`: the leggings layer) in the colors of `palette`. */
 export function trimTexture(asset: string, leggings: boolean, palette: string): Promise<THREE.Texture> {
-  const path = `trims/entity/${leggings ? 'humanoid_leggings' : 'humanoid'}/${asset}.png`;
+  const path = texturePath(getShownArmorLook(), `trims/entity/${leggings ? 'humanoid_leggings' : 'humanoid'}/${asset}.png`);
   return cached(`${path}@${palette}`, async () => {
     const [img, key, pal] = await Promise.all([loadImage(path), loadImage('trims/palettes/key.png'), loadImage(`trims/palettes/${palette}.png`)]);
     return pixelTexture(canvasFrom(applyPalette(pixels(img), pixels(key), pixels(pal))));

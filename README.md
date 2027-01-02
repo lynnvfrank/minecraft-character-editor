@@ -145,7 +145,14 @@ Modrinth app or the vanilla launcher; set `MC_JAR` to use a specific one (1.21.2
 To show sharper icons in the Armor tab's pickers (armor pieces, trim templates, trim materials,
 elytra), set `ARMOR_PACK` to a resource pack, such as a higher-resolution one, as a `.zip` or a
 folder (several joined with `;` on Windows, `:` elsewhere; the first that has an icon wins). Icons
-the pack lacks or animates come from the jar; the armor worn on the character always does.
+the pack lacks or animates come from the jar.
+
+Resource packs that redraw worn armor, such as a minimal armor pack that lets more of the outfit
+show, appear as an "Armor style" under "Full outfit" in the Armor tab. They are found in the Modrinth
+app's profiles (add others with `ARMOR_LOOKS`, same format as `ARMOR_PACK`), and the one switched on in
+the profile you played last is used until you choose. After installing a pack, run `npm run armor:looks`:
+it refreshes only the styles and leaves the icons alone. The textures are the pack makers' and stay in
+the gitignored `public/armor/`.
 
 ## Project Structure
 
