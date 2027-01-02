@@ -1,5 +1,6 @@
 /**
- * Skin gallery: load from path, outfits panel, save/download, keyboard nav.
+ * Skin gallery: load from path, outfits panel (the editor's skins or the Daily Dress library, with
+ * a search), save/download, keyboard nav.
  * Handles loadSkinFromPath, setupCreatorSkinGallery, renderOutfitsPanel,
  * saveCurrentSkinToOutfits, downloadCurrentSkin, bindOutfitsKeyboardNav.
  */
@@ -7,6 +8,9 @@
 import type { SkinEntry } from '../domain';
 import type { CreatorState } from '../state';
 import type { WardrobeApi } from './wardrobe';
+import { searchSkins } from '../domain/skinSearch';
+import { getDailyDressSkins, getShownSkinSource, onSkinSourceChange, renderSkinSourceButtons } from './skinSource';
+import { type SkinThumbnails, createSkinThumbnails } from './skinThumbnails';
 import { extractColorsFromSkin } from './swatches';
 import { creatorCanvasSlice, creatorSkinLoadSlice } from '../state/creatorSlices';
 import { getOutfitsStore } from '../state/outfitsStore';
@@ -39,6 +43,8 @@ export type SkinGalleryDeps = {
 };
 
 let manifestOutfitSkins: SkinEntry[] = [];
+let search = '';
+let thumbnails: SkinThumbnails | null = null;
 /** 3D thumbnails made this visit, by outfit id. Not stored: after a reload the skin image is shown. */
 const outfitPreviews = new Map<string, string>();
 
@@ -119,20 +125,36 @@ export function createSkinGalleryApi(deps: SkinGalleryDeps): SkinGalleryApi {
     outfitSkinListeners.forEach((fn) => fn());
     const container = document.getElementById('creator-skin-selector');
     if (!container) return;
-    const allSkins = getOutfitSkins();
+    const editorSkins = [...manifestOutfitSkins, ...savedOutfitSkins()];
+    const source = getShownSkinSource();
+    const shown = searchSkins(source === 'editor' ? editorSkins : getDailyDressSkins(), search);
+    renderSources(editorSkins.length);
+    bindSearch(container);
+    const none = document.getElementById('creator-skin-none');
+    if (none) {
+      none.hidden = shown.length > 0;
+      none.textContent = shown.length > 0 ? '' : `No skins match “${search.trim()}”.`;
+    }
+    thumbnails?.clear();
+    thumbnails = createSkinThumbnails(container);
     container.innerHTML = '';
-    allSkins.forEach((skin, index) => {
+    shown.forEach((skin, index) => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'skin-preview creator-skin-preview creator-wardrobe-library-item';
       btn.dataset.path = skin.path;
       btn.dataset.index = String(index);
       btn.setAttribute('aria-label', `Load skin: ${skin.label}`);
-      const img = document.createElement('img');
-      img.src = skin.preview ?? skin.path;
-      img.alt = skin.label;
-      img.loading = 'lazy';
-      btn.appendChild(img);
+      btn.title = skin.label;
+      if (source === 'daily-dress') {
+        thumbnails!.watch(btn, { path: skin.path });
+      } else {
+        const img = document.createElement('img');
+        img.src = skin.preview ?? skin.path;
+        img.alt = skin.label;
+        img.loading = 'lazy';
+        btn.appendChild(img);
+      }
       btn.addEventListener('click', () => {
         if (state.editMode === 'wardrobe') {
           void wardrobeApi.selectWardrobeOutfit(skin.path);
@@ -144,6 +166,26 @@ export function createSkinGalleryApi(deps: SkinGalleryDeps): SkinGalleryApi {
     });
     wardrobeApi.syncWardrobeLibraryActiveStates();
     bindOutfitsKeyboardNav(container);
+  }
+
+  function renderSources(editorCount: number): void {
+    const row = document.getElementById('creator-skin-sources');
+    if (!row) return;
+    renderSkinSourceButtons(row, {
+      editor: `Editor (${editorCount})`,
+      'daily-dress': `Daily Dress (${getDailyDressSkins().length})`,
+    });
+  }
+
+  function bindSearch(container: HTMLElement): void {
+    const input = document.getElementById('creator-skin-search') as HTMLInputElement | null;
+    if (!input || input.dataset.bound === '1') return;
+    input.dataset.bound = '1';
+    input.addEventListener('input', () => {
+      search = input.value;
+      renderOutfitsPanel();
+      container.scrollTo(0, 0);
+    });
   }
 
   function bindOutfitsKeyboardNav(container: HTMLElement): void {
@@ -219,6 +261,11 @@ export function createSkinGalleryApi(deps: SkinGalleryDeps): SkinGalleryApi {
     manifestOutfitSkins = skins;
     renderOutfitsPanel();
   }
+
+  onSkinSourceChange(() => {
+    renderOutfitsPanel();
+    document.getElementById('creator-skin-selector')?.scrollTo(0, 0);
+  });
 
   async function saveCurrentSkinToOutfits(): Promise<void> {
     const dataUrl = exportTo64x64DataURL();

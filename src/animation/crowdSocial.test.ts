@@ -1,10 +1,9 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { createCrowdSim, DEFAULT_CROWD_CONFIG, type CrowdConfig, type CrowdEvent, type CrowdNav } from './crowd';
+import { createCrowdSim, DEFAULT_CROWD_CONFIG, type CrowdConfig, type CrowdEvent } from './crowd';
 import { assignSpots, pairKey, pickSome, ringSpots } from './crowdSocial';
 import { wrapAngle, yawToward } from './wander';
-import { buildBlockWorld, walkableCellsWithin } from '../domain/blockWorld';
-import { findPath, isClearAt } from '../lib/gridPath';
+import { townNav } from './testTown';
 
 /** Deterministic PRNG (mulberry32) so runs are repeatable. */
 function seeded(seed: number): () => number {
@@ -45,19 +44,6 @@ function run(sim: Sim, seconds: number, onTick?: (events: CrowdEvent[], t: numbe
 
 const facingError = (from: { x: number; z: number; facing: number }, to: { x: number; z: number }) =>
   Math.abs(wrapAngle(yawToward(from, to) - from.facing));
-
-function villageNav(): CrowdNav {
-  const world = buildBlockWorld();
-  const spots = walkableCellsWithin(world, 15);
-  return {
-    spots,
-    gates: world.gates,
-    findPath: (from, to) => findPath(world.nav, from, to, { radius: 0.3 }),
-    isClear: (p) => isClearAt(world.nav, p, 0.24),
-    plaza: world.plaza,
-    restSpots: [...world.lampSides, ...world.doorsteps],
-  };
-}
 
 describe('crowd social helpers', () => {
   test('pairKey ignores order', () => {
@@ -278,7 +264,7 @@ describe('crowd plaza gatherings', () => {
   });
 
   test('on the village map the group meets on the stone plaza and nobody stands in a wall', () => {
-    const nav = villageNav();
+    const nav = townNav();
     assert.ok(nav.plaza!.length > 0);
     const sim = makeSim({ ...GATHER, nav });
     sim.addAgentAt('a', -8.5, 0.5, 0);
@@ -382,7 +368,7 @@ describe('crowd plaza gatherings', () => {
 
 describe('crowd night routine', () => {
   test('after dark, walks mostly end at rest spots (lamp posts, doorsteps)', () => {
-    const nav = villageNav();
+    const nav = townNav();
     const isRest = (p: { x: number; z: number }) => nav.restSpots!.some((s) => s.x === p.x && s.z === p.z);
     const count = (night: number) => {
       const sim = makeSim({ nav, idle: [0.5, 1], emoteChance: 0 }, 11);
@@ -466,7 +452,7 @@ describe('crowd night routine', () => {
 
 describe('crowd with everything on (defaults)', () => {
   test('a busy village greets, gathers, keeps its distance and nobody gets stuck in an activity', () => {
-    const nav = villageNav();
+    const nav = townNav();
     const sim = createCrowdSim({
       ...DEFAULT_CROWD_CONFIG,
       nav,

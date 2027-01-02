@@ -15,11 +15,15 @@ export {
   isCreatorCameraLightEnabled,
   CREATOR_CAMERA_LIGHT_ENABLED,
   setSunFocus,
+  setVillageHaze,
   setGroundVisible,
+  setVillageLook,
   type SceneContext
 } from './scene';
 
-export { createBlockWorldMesh, BLOCK_WORLD_NAME } from './blockWorldMesh';
+export { createEmptyWorldMesh, BLOCK_WORLD_NAME, type WorldMesh } from './worldMesh';
+export { isLeftOut } from './villageLook';
+export { createSchematicWorldMesh } from './schematicWorld';
 
 export {
   applySkinToModel,

@@ -17,8 +17,11 @@ import { CREATOR_WARDROBE_LIBRARY_PANEL_TRANSITION_MS } from '../config/creatorW
 import { clearModeAnimClasses, setModePanelHidden } from './modePanels';
 import { createSkinOrigins } from './shownSkins';
 import type { SkinEntry } from '../domain';
+import { searchSkins } from '../domain/skinSearch';
+import { getDailyDressSkins, getShownSkinSource, onSkinSourceChange, renderSkinSourceButtons } from './skinSource';
 import {
   areWardrobeLayersSameDualLibraryPair,
+  getMemberLayerKeysForWardrobeLayer,
   isWardrobeDualLibrarySplitLayer,
   type WardrobeLayerKey,
   type WardrobePartKey,
@@ -39,6 +42,7 @@ import {
   getWardrobeLibraryPanelIdsForLayer,
   renderWardrobeLibraryPanel,
   WARDROBE_PART_PANEL_CONFIGS,
+  type WardrobePartPanelConfig,
 } from './wardrobeLibraryPanels';
 import { creatorWardrobeFocusSlice } from '../state/creatorSlices';
 import {
@@ -135,6 +139,7 @@ export function createWardrobeApi(deps: WardrobeDeps): WardrobeApi {
     top: [],
     all: [],
   };
+  const drawnPanels = new Set<string>();
   let wardrobePanelTransitionToken = 0;
   let outfitsHoverPreviewBound = false;
   let prevWardrobeHoverLayer: WardrobeLayerKey | null = null;
@@ -203,6 +208,7 @@ export function createWardrobeApi(deps: WardrobeDeps): WardrobeApi {
     const root = document.getElementById('creator-upper-right-panels-root');
     const targetIds = getWardrobeLibraryPanelIdsForLayer(layer);
     const currentIds = getVisibleWardrobeLibraryPanelIds();
+    drawWardrobeLibraries(layer);
 
     if (targetIds.length === 0) {
       hideAllWardrobeLibraryPanels();
@@ -437,39 +443,69 @@ export function createWardrobeApi(deps: WardrobeDeps): WardrobeApi {
   function renderWardrobeLibraries(): void {
     ensureWardrobeLibraryHoverPreviewBound();
     bindOutfitsHoverPreview();
-    const effectiveSelections = getEffectiveSelections();
-
-    WARDROBE_PART_PANEL_CONFIGS.forEach((config) => {
-      const isOverlay = isWardrobeOverlayPart(config.key);
-      renderWardrobeLibraryPanel({
-        partKey: config.key,
-        selectorId: config.selectorId,
-        items: wardrobeLibraries[config.key],
-        activeValue: effectiveSelections[config.key],
-        includeNone: isOverlay,
-        noneLabel: config.noneLabel,
-        onSelect: (value) => {
-          void applyWardrobePartSelection(config.key, value);
-        },
-        onHoverStart: (value) => {
-          if (getEditMode() !== 'wardrobe') return;
-          const preview: WardrobeSelectionState = { ...wardrobeSelections };
-          applyMutuallyExclusiveCompositeClears(preview, config.key, { hoverPreview: true });
-          preview[config.key] = value;
-          wardrobePreviewSelections = preview;
-          void resolveWardrobeComposite(wardrobePreviewSelections);
-          syncWardrobeLibraryActiveStates();
-        },
-        onHoverEnd: () => {
-          if (!wardrobePreviewSelections) return;
-          wardrobePreviewSelections = null;
-          void resolveWardrobeComposite(wardrobeSelections);
-          syncWardrobeLibraryActiveStates();
-        },
-      });
-    });
+    drawnPanels.clear();
+    if (getEditMode() === 'wardrobe') drawWardrobeLibraries(wardrobeSelectedLayer);
     syncWardrobeLibraryActiveStates();
   }
+
+  /** Fill the lists this layer shows. Each holds hundreds of pieces, so the rest wait until they are opened. */
+  function drawWardrobeLibraries(layer: WardrobeLayerKey | null): void {
+    const panelIds = getWardrobeLibraryPanelIdsForLayer(layer);
+    for (const config of WARDROBE_PART_PANEL_CONFIGS) {
+      if (!panelIds.includes(config.panelId) || drawnPanels.has(config.panelId)) continue;
+      if (!document.getElementById(config.selectorId)) continue;
+      drawnPanels.add(config.panelId);
+      drawWardrobeLibrary(config);
+    }
+  }
+
+  function drawWardrobeLibrary(config: WardrobePartPanelConfig): void {
+    const panel = document.getElementById(config.panelId);
+    const row = panel?.querySelector<HTMLElement>('.creator-skin-sources');
+    if (row) renderSkinSourceButtons(row, { editor: 'Editor', 'daily-dress': 'Daily Dress' });
+    const search = panel?.querySelector<HTMLInputElement>('.creator-skin-search');
+    if (search) {
+      search.oninput = () => {
+        drawWardrobeLibrary(config);
+        document.getElementById(config.selectorId)?.scrollTo(0, 0);
+        syncWardrobeLibraryActiveStates();
+      };
+    }
+    const fromDailyDress = getShownSkinSource() === 'daily-dress';
+    const isOverlay = isWardrobeOverlayPart(config.key);
+    renderWardrobeLibraryPanel({
+      partKey: config.key,
+      selectorId: config.selectorId,
+      items: searchSkins(fromDailyDress ? getDailyDressSkins() : wardrobeLibraries[config.key], search?.value ?? ''),
+      drawLayers: fromDailyDress ? getMemberLayerKeysForWardrobeLayer(config.key) : undefined,
+      activeValue: getEffectiveSelections()[config.key],
+      includeNone: isOverlay,
+      noneLabel: config.noneLabel,
+      onSelect: (value) => {
+        void applyWardrobePartSelection(config.key, value);
+      },
+      onHoverStart: (value) => {
+        if (getEditMode() !== 'wardrobe') return;
+        const preview: WardrobeSelectionState = { ...wardrobeSelections };
+        applyMutuallyExclusiveCompositeClears(preview, config.key, { hoverPreview: true });
+        preview[config.key] = value;
+        wardrobePreviewSelections = preview;
+        void resolveWardrobeComposite(wardrobePreviewSelections);
+        syncWardrobeLibraryActiveStates();
+      },
+      onHoverEnd: () => {
+        if (!wardrobePreviewSelections) return;
+        wardrobePreviewSelections = null;
+        void resolveWardrobeComposite(wardrobeSelections);
+        syncWardrobeLibraryActiveStates();
+      },
+    });
+  }
+
+  onSkinSourceChange(() => {
+    renderWardrobeLibraries();
+    for (const { selectorId } of WARDROBE_PART_PANEL_CONFIGS) document.getElementById(selectorId)?.scrollTo(0, 0);
+  });
 
   function syncWardrobeLibraryActiveStates(): void {
     const activeOutfitPath = wardrobeBaseSkinPath ?? getCreatorCurrentSkinPath();

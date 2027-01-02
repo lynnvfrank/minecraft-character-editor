@@ -22,7 +22,8 @@ npm run build
    - Creator: `http://localhost:5173/#/creator`. Routing is hash-based; `/creator` without the `#` won't open the creator.
    - Preview: query params go *before* the hash, e.g. `http://localhost:5173/?skin=/wardrobe/skins/<file>.png&part=head#/preview`.
 3. If the scene or the wardrobe libraries are empty, check that `assets:generate` finished before you blame the code.
-   A fresh git worktree has no generated assets; run it there too.
+   A fresh git worktree has no generated assets and only three skins (git ignores the rest); copy
+   `public/wardrobe/skins/` from another worktree, then run it there too.
 
 ## Things that will trip you up
 

@@ -62,8 +62,6 @@ import { createBlockWorldController } from './controllers/blockWorldController';
 import { createDayNightController } from './controllers/dayNightController';
 import { createWeatherController } from './controllers/weatherController';
 import { createSelectionController, type SelectionController } from './controllers/selectionController';
-import { createVillageEditorController } from './controllers/villageEditorController';
-import { createVillageSaveSection, createVillageStore } from './state/villageStore';
 import { DEFAULT_CROWD_CONFIG } from './animation/crowd';
 import { createAnimationLoopController } from './controllers/animationLoop';
 import { createCreatorPoseController, type CreatorPoseController } from './controllers/creatorPose';
@@ -111,7 +109,7 @@ import { registerArmModelPanelContext } from './creator/armModelPanel';
 import { createPreviewCameraController } from './controllers/previewCamera';
 import { createPreviewRouteRuntime } from './controllers/previewRouteRuntime';
 import { createCreatorPreviewController } from './controllers/creatorPreview';
-import { createRouter } from './controllers/router';
+import { createRouter, presetPoseAt } from './controllers/router';
 import { createAppContext } from './controllers/appContext';
 import { createRouteButtons } from './ui/routeButtons';
 import { createArmModelState } from './state/armModelState';
@@ -158,6 +156,8 @@ import { createTimeOfDayStore } from './state/timeOfDay';
 import { createTimeOfDayPanel } from './ui/timeOfDayPanel';
 import { createWeatherStore } from './state/weather';
 import { createWeatherPanel } from './ui/weatherPanel';
+import { createWorldPanel } from './ui/worldPanel';
+import { listWorlds, loadWorld } from './services/worlds';
 import { createWeatherParticles } from './viewer/weatherParticles';
 import {
   initElectronStatus,
@@ -235,7 +235,7 @@ type AppServices = {
   animation: ReturnType<typeof createAnimationManager>;
   creatorPose: CreatorPoseController;
   viewerUI: ReturnType<typeof createViewerUIController>;
-  transitions: { getTransitionInFlight: () => boolean };
+  transitions: { getTransitionInFlight: () => boolean; getHeading: () => 'creator' | 'out' | null };
   characterAI: ReturnType<typeof createCharacterAI> | null;
   crowd: CrowdController;
   selection: SelectionController;
@@ -330,6 +330,8 @@ function resumeHomeMode() {
 }
 
 const CREATOR_EXIT_ANIMATION_MS = 450;
+/** How long the light takes between home's and the creator's. */
+const CLOSE_SECONDS = 0.7;
 
 /** localStorage, or null where it's blocked (private mode, sandboxed iframes). */
 function getLocalStorage(): Storage | null {
@@ -443,6 +445,7 @@ const creatorPreview = createCreatorPreviewController({
   getLayerVisible: getLayer3DVisible,
   getLayerPartVisible: getLayer3DPartVisible,
   getWorkSize: getCreatorWorkSize,
+  isSkinReady: () => router.isCreatorSkinReady(),
   onPreviewFrame: () => previewCamera.update(),
 });
 setSkinDisplayRedraw(creatorPreview.markDirty);
@@ -472,7 +475,6 @@ const router = createRouter({
   previewRuntime,
   getRoute,
   getPrimaryCharacter: () => getCharacter(getPrimaryCharacterId()),
-  getSceneContext: () => app.tryGet('scene') ?? null,
   updateCreatorViewPlacement: updateCreator3DViewPlacement,
   ensureViewerLayout: ensureViewerFullWidthLayout,
   resumeHome: resumeHomeMode,
@@ -568,14 +570,12 @@ function setupArmorFocusCamera(): void {
     if (!char) return;
     const loadout = getArmorLoadout();
     const preset = getPreviewPreset(section === 'head' ? 'top' : 'fullOutfit');
-    const origin = char.container.position;
-    const target = new THREE.Vector3(preset.cameraTarget.x, preset.cameraTarget.y, preset.cameraTarget.z);
-    const position = new THREE.Vector3(preset.cameraPosition.x, preset.cameraPosition.y, preset.cameraPosition.z);
+    const { position, target, fov } = presetPoseAt(preset, char.container.position, app.get('creatorPose').getCharacterYaw());
     if (section === 'chest' && loadout.chest.material === ELYTRA) {
       position.x = 2 * target.x - position.x;
       position.z = 2 * target.z - position.z;
     }
-    void app.get('creatorPose').animateCameraToCreatorView({ position: position.add(origin), target: target.add(origin), fov: preset.fov ?? 35 });
+    void app.get('creatorPose').animateCameraToCreatorView({ position, target, fov });
   };
   onArmorFocusChanged(focusCamera);
   let lastChest = getArmorLoadout().chest.material;
@@ -592,18 +592,7 @@ function setupStyleFocusCamera(): void {
     const char = getCharacter(getPrimaryCharacterId());
     if (!char) return;
     const preset = getPreviewPreset(presetKey);
-    const origin = char.container.position;
-    const position = new THREE.Vector3(
-      preset.cameraPosition.x + origin.x,
-      preset.cameraPosition.y + origin.y,
-      preset.cameraPosition.z + origin.z
-    );
-    const target = new THREE.Vector3(
-      preset.cameraTarget.x + origin.x,
-      preset.cameraTarget.y + origin.y,
-      preset.cameraTarget.z + origin.z
-    );
-    void app.get('creatorPose').animateCameraToCreatorView({ position, target, fov: preset.fov ?? 35 });
+    void app.get('creatorPose').animateCameraToCreatorView(presetPoseAt(preset, char.container.position, app.get('creatorPose').getCharacterYaw()));
   };
   const focusCamera = (section: ReturnType<typeof getMeFocus>) => {
     if (getRoute() !== 'creator' || getEditMode() !== EDIT_MODE_STYLE) return;
@@ -815,10 +804,8 @@ async function main(): Promise<void> {
   const fadeToAction = characterController.fadeToAction;
   const getAction = characterController.getAction;
 
-  // Home view block village (?world=0 for the old open stage). Walks route around its buildings.
-  // The layout itself is the player's (Build mode, state/villageStore.ts); the built-in one by default.
-  const villageStore = createVillageStore(getLocalStorage());
-  const blockWorld = params.get('world') === '0' ? null : createBlockWorldController(sceneContext.scene, villageStore.get());
+  // The home view's world (?world=0 for the old open stage). Walks route around its buildings.
+  const blockWorld = params.get('world') === '0' ? null : createBlockWorldController(sceneContext.scene);
 
   // Home view day and night: a time-of-day control, and lighting laid over the active preset.
   const timeOfDay = createTimeOfDayStore(getLocalStorage());
@@ -1016,7 +1003,6 @@ async function main(): Promise<void> {
     getTimeOfDay: () => timeOfDay.get().time,
     saveRegistry,
   });
-  saveRegistry.register(createVillageSaveSection(villageStore));
   const studioDancers = createStudioDancersController({
     getSceneContext,
     getLead: () => getCharacter(getPrimaryCharacterId()),
@@ -1181,7 +1167,13 @@ async function main(): Promise<void> {
     getCharacter,
     getCurrentActionRemainingSec: creatorPoseController.getCurrentActionRemainingSec,
     applyCreatorCharacterPose: creatorPoseController.applyCreatorCharacterPose,
-    getCreatorCameraPose: creatorPoseController.getCreatorCameraPose,
+    getCreatorEntryPose: router.creatorEntryPose,
+    // The camera stays where it is and only the lens widens, so that the same blocks are in view.
+    getHomePose: () => ({
+      target: sceneContext.controls.target.clone(),
+      position: sceneContext.camera.position.clone(),
+      fov: DEFAULT_SCENE_FOV,
+    }),
     animateCameraToCreatorView: creatorPoseController.animateCameraToCreatorView,
     normalizeLayerStateForNonEditMode,
     setActiveTool,
@@ -1193,7 +1185,7 @@ async function main(): Promise<void> {
     resumeHomeMode,
     CREATOR_EXIT_ANIMATION_MS
   });
-  app.provide('transitions', { getTransitionInFlight: creatorTransitionHandler.getTransitionInFlight });
+  app.provide('transitions', { getTransitionInFlight: creatorTransitionHandler.getTransitionInFlight, getHeading: creatorTransitionHandler.getHeading });
   routeButtons.setup(creatorTransitionHandler);
   // Creator "Send to village" / "Dance in studio" (buttons in the creator's Keep/Save panel).
   createCreatorToWorld({
@@ -1231,33 +1223,44 @@ async function main(): Promise<void> {
   });
 
   const cutawayFocus = new THREE.Vector3();
+  /** How far the view is into the creator, 0 to 1 (NaN until the first frame). */
+  let close = NaN;
   /** Crowd, selection and camera follow. The world stops while the creator is open. */
   function onWorldUpdate(delta: number, route: AppRoute): void {
     if (route === 'studio') studio.update(delta);
     studioBeat.update(route); // after studio.update; stops the beat off the studio route
     studioStage.update(delta, route);
-    blockWorld?.update(route);
+    // The light changes over along with the camera, not in one go when the route does.
+    const heading = app.tryGet('transitions')?.getHeading() ?? null;
+    const closeTo = heading ? (heading === 'creator' ? 1 : 0) : route === 'creator' ? 1 : 0;
+    close = Number.isNaN(close) ? closeTo : THREE.MathUtils.clamp(close + Math.sign(closeTo - close) * Math.min(Math.abs(closeTo - close), delta / CLOSE_SECONDS), 0, 1);
+    const closeness = THREE.MathUtils.smoothstep(close, 0, 1);
+    blockWorld?.update(route, closeness);
     weather.update(delta, route); // before day/night, which lights the sky for it
-    dayNight.update(delta, route);
+    dayNight.update(delta, route, closeness);
     if (blockWorld) {
-      // Editor (and the camera move into it): keep walls and trees out from between camera and character.
-      const editing = route === 'creator' || (route === 'viewer' && getCreatorTransitionInFlight());
-      const char = editing ? getCharacter(getPrimaryCharacterId()) : undefined;
+      // Keep walls and trees out from between the camera and the character who is edited or selected.
+      // The same in the editor and at home, or blocks would come and go between the two.
+      const attending = route === 'creator' || (route === 'viewer' && (getCreatorTransitionInFlight() || !!app.tryGet('selection')?.isSelected()));
+      const char = attending ? getCharacter(getPrimaryCharacterId()) : undefined;
       if (char) {
         cutawayFocus.copy(char.container.position);
         cutawayFocus.y += 1; // chest height
-        blockWorld.updateCutaway(sceneContext.camera.position, cutawayFocus);
+        // Into a house one looks through a gap that is wider from further away.
+        const gap = blockWorld.isIndoors(char.container.position) ? sceneContext.camera.position.distanceTo(cutawayFocus) / 4 : 0;
+        blockWorld.updateCutaway(sceneContext.camera.position, cutawayFocus, THREE.MathUtils.clamp(gap, 0.9, 3));
       } else {
         blockWorld.updateCutaway(null, null);
       }
     }
     crowd.update(delta, route, !getCreatorTransitionInFlight());
+    blockWorld?.standOnGround(Object.values(sceneContext.characters).map((c) => c.container));
     app.tryGet('selection')?.update(delta, route);
     studioDancers.update(delta, route); // after studio.update: mirrors what it applied this frame
     lineup.update(delta, route);
     heldItems.update(route);
     const target = sceneContext.controls.target;
-    setSunFocus(target.x, target.z);
+    setSunFocus(target.x, target.z, sceneContext.camera.position.distanceTo(target), blockWorld?.isShown() ? blockWorld.heightAt(target) : 0);
   }
 
   const armor = createArmorController({
@@ -1355,8 +1358,12 @@ async function main(): Promise<void> {
     },
     getSkinLabel: (path) =>
       outfitResidents.labelOf(path) ?? skinsList.find((s) => s.path === path)?.label ?? path.split('/').pop()?.replace(/[.]png$/i, '') ?? 'Character',
-    roamRadius: blockWorld?.roamRadius ?? DEFAULT_CROWD_CONFIG.edgeRadius + 6,
-    isClickSuppressed: () => villageEditor?.isBuilding() ?? false,
+    get roamRadius() {
+      return blockWorld?.roamRadius ?? DEFAULT_CROWD_CONFIG.edgeRadius + 6;
+    },
+    surfaceAt: blockWorld?.surfaceAt,
+    heightAt: (p) => (blockWorld?.schematicId ? blockWorld.heightAt(p) : undefined),
+    isInSight: blockWorld?.isInSight,
     walkTo: (target) => {
       app.tryGet('characterAI')?.userTookControl();
       animationManager.stop();
@@ -1364,17 +1371,31 @@ async function main(): Promise<void> {
       void animationManager.walkTo(target, 1);
     },
   }));
-  // Home view Build mode: paint the village; rebuilds and refreshes crowd, lamps and weather spots.
-  const villageEditor = blockWorld && createVillageEditorController({
-    getSceneContext,
-    getRoute,
-    blockWorld,
-    store: villageStore,
-    dayNight,
-    crowd,
-    animationManager,
-    deselect: () => app.get('selection').deselect(),
+  // Another world: its own lamps, and everyone onto ground that can be walked on.
+  blockWorld?.onChange(() => {
+    dayNight.refreshLamps();
+    crowd.onNavChanged(blockWorld.nudgeToWalkable);
+    for (const { container } of Object.values(sceneContext.characters)) {
+      const to = blockWorld.nudgeToWalkable(container.position);
+      if (to) container.position.set(to.x, container.position.y, to.z);
+    }
+    if (animationManager.isWalking()) animationManager.stop();
   });
+
+  // Worlds made from schematics on this computer, if there are any (scripts/build-worlds.ts).
+  if (blockWorld) {
+    createWorldPanel({
+      storage: getLocalStorage(),
+      list: listWorlds,
+      async show(id) {
+        blockWorld.setSchematicWorld(await loadWorld(id));
+        const { x, z } = blockWorld.spawn;
+        const y = blockWorld.heightAt(blockWorld.spawn) ?? 0;
+        getCharacter(getPrimaryCharacterId())?.container.position.set(x, y, z);
+        app.get('selection').lookAt({ x, y, z });
+      },
+    });
+  }
 
   if (import.meta.env.DEV) {
     installIntroExport({

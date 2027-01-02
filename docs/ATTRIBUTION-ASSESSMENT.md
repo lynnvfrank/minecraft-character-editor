@@ -11,7 +11,7 @@ Scope: everything bundled into or used to build the app **except player skins** 
 | npm libraries (runtime + build) | All permissive (MIT / BSD / ISC-style / Apache-2.0) | **Low** — just needs notices (done in the in-app About panel) |
 | Electron / Chromium | MIT, plus Chromium's bundled third-party licenses | **Low** — electron-builder ships `LICENSES.chromium.html` |
 | Mixamo animations (42 clips) | Adobe Mixamo terms | **Low–Medium** — packed into one GLB; raw FBX no longer shipped |
-| Quaternius Universal Animation Library (23 clips) | CC0 1.0 | **Low** — public domain; credited anyway |
+| Quaternius Universal Animation Library 1 and 2 (23 + 26 clips) | CC0 1.0 | **Low** — public domain; credited anyway |
 | Running Boy character rig (3 FBX) | Downloaded from a free model site (owner recalls a permissive / MIT-style license), auto-rigged on Mixamo | **Low–Medium** — record the source URL and license text |
 | UI icons | Lucide (ISC); wardrobe icons original | **Low** |
 | Schematic props | **Removed** (purchased schematics, not redistributable; also used Minecraft textures) | None — reverted |
@@ -69,6 +69,18 @@ vite (MIT), sass (MIT), typescript (Apache-2.0), tsx (MIT), electron-builder (MI
   onto the Running boy bones with world-space rotation deltas from a shared T-pose and bakes the clips into
   `public/animations/animations.glb` with the Mixamo clips. The slim rig shares the skeleton, so it gets them too.
 - **Actions:** credit "Universal Animation Library by Quaternius (CC0)" in the About panel (done; courtesy, not required).
+
+### Universal Animation Library 2
+
+- **What:** 26 clips (wake up, yes/no, phone call, snack, throw, farming, slide, ninja jump, zombie, sword and shield moves)
+  from the free **[Standard]** tier, the file uploaded 2026-06-16 (v2.0). Source file `assets-src/animations/quaternius/UAL2_Standard.glb`
+  (root motion disabled). It has the same skeleton as the first library, so it uses the same pipeline and `clips.json`.
+- **Where from:** https://quaternius.itch.io/universal-animation-library-2 ("name your own price", $0 download).
+  Downloaded 2027-01-01.
+- **License:** CC0 1.0 Universal, stated on the itch.io page and in the zip's `License.txt` (same text as the one in the
+  folder). Committing the GLB is fine.
+- **Left out on purpose:** the paid Source tier, clips that need a ledge or a rail, and the single sword and shield hits.
+  Sword, lantern and shield clips are in because characters can now hold those.
 
 ## 3. Character model — Running Boy rig
 

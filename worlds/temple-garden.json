@@ -1,0 +1,25 @@
+{
+  "name": "Temple Garden",
+  "size": [128, 124],
+  "land": { "reach": [50, 48] },
+  "seed": 9,
+  "hills": [{ "at": [30, -26], "top": 11, "radius": 15, "height": 6 }],
+  "ponds": [{ "at": [-21, 14], "reach": [11, 8] }],
+  "plazas": [{ "at": [0, 0], "size": [11, 11], "blocks": ["minecraft:gravel", "minecraft:andesite", "minecraft:stone_bricks", "minecraft:andesite"] }],
+  "paths": [
+    { "through": [[0, 0], [0, -22]], "width": 3, "blocks": ["minecraft:gravel", "minecraft:andesite", "minecraft:stone_bricks"] },
+    { "through": [[0, 0], [1, 40]], "width": 3, "blocks": ["minecraft:gravel", "minecraft:andesite", "minecraft:stone_bricks"] },
+    { "through": [[0, 0], [22, 0], [30, -14]], "width": 3, "blocks": ["minecraft:gravel", "minecraft:andesite", "minecraft:stone_bricks"] },
+    { "through": [[0, 0], [-20, 0], [-38, 4]], "width": 3, "blocks": ["minecraft:gravel", "minecraft:andesite", "minecraft:stone_bricks"] },
+    { "through": [[10, 0], [22, 12]], "width": 2, "blocks": ["minecraft:gravel", "minecraft:andesite", "minecraft:stone_bricks"] }
+  ],
+  "lamps": [[-6, -6], [6, -6], [-6, 6], [6, 6], [-4, -16], [4, -16], [17, 4], [-16, 4], [4, 28]],
+  "stamps": [
+    { "stamp": "japanese-houses-0310-", "at": [-2, -34], "faces": "south" },
+    { "stamp": "japanese-houses-0318-", "at": [30, -25], "faces": "south" },
+    { "stamp": "japanese-houses-0377-", "at": [25, 23], "faces": "west" },
+    { "stamp": "japanese-houses-0351-", "at": [-30, -14], "faces": "south" }
+  ],
+  "trees": { "stamps": ["tree-cherry-blossom-1-small", "wild-cherry-blossom-1-small", "tree-cherry-blossom-2-medium", "tree-maple-1-small"], "count": 24 },
+  "plants": { "blocks": ["minecraft:short_grass", "minecraft:short_grass", "minecraft:pink_tulip", "minecraft:azure_bluet", "minecraft:fern"], "share": 0.12 }
+}

@@ -2,11 +2,11 @@
 /**
  * Packs the Mixamo FBX clips into one binary GLB so the app doesn't ship them as
  * standalone, drop-in reusable FBX files (see docs/ATTRIBUTION-ASSESSMENT.md §2).
- * Also retargets the Quaternius Universal Animation Library (CC0) clips picked in
+ * Also retargets the Quaternius Universal Animation Library 1 and 2 (CC0) clips picked in
  * assets-src/animations/quaternius/clips.json onto the Running boy rig (scripts/lib/retarget-ual.mjs).
  *
  * Source:  assets-src/animations/*.fbx   (not shipped; falls back to public/animations/)
- *          assets-src/animations/quaternius/UAL1_Standard.glb + clips.json
+ *          assets-src/animations/quaternius/UAL1_Standard.glb, UAL2_Standard.glb + clips.json
  * Output:  public/animations/animations.glb   (one clip per FBX, clip.name = manifest key)
  *          public/animations/index.json       ({ path, key, label } per clip; path points at the GLB)
  *
@@ -87,17 +87,19 @@ if (fs.existsSync(ualConfigPath)) {
   const rigBuf = fs.readFileSync(RIG_FBX);
   const rig = loader.parse(rigBuf.buffer.slice(rigBuf.byteOffset, rigBuf.byteOffset + rigBuf.byteLength), '');
   const taken = new Set(manifest.map((m) => m.key));
-  for (const pick of config.clips) {
-    if (taken.has(pick.key)) throw new Error(`[pack-animations] Quaternius clip key "${pick.key}" is already used`);
-    taken.add(pick.key);
+  for (const pack of config.packs) {
+    for (const pick of pack.clips) {
+      if (taken.has(pick.key)) throw new Error(`[pack-animations] Quaternius clip key "${pick.key}" is already used`);
+      taken.add(pick.key);
+    }
+    const ualClips = retargetUalClips(path.join(UAL_DIR, pack.source), pack.clips, rig);
+    for (const [i, clip] of ualClips.entries()) {
+      for (const track of clip.tracks) targetNames.add(THREE.PropertyBinding.parseTrackName(track.name).nodeName);
+      clips.push(clip);
+      manifest.push({ path: GLB_URL, key: clip.name, label: pack.clips[i].label });
+    }
+    console.log(`[pack-animations] ${ualClips.length} Quaternius clips retargeted from ${pack.source}`);
   }
-  const ualClips = retargetUalClips(path.join(UAL_DIR, config.source), config.clips, rig);
-  for (const [i, clip] of ualClips.entries()) {
-    for (const track of clip.tracks) targetNames.add(THREE.PropertyBinding.parseTrackName(track.name).nodeName);
-    clips.push(clip);
-    manifest.push({ path: GLB_URL, key: clip.name, label: config.clips[i].label });
-  }
-  console.log(`[pack-animations] ${ualClips.length} Quaternius clips retargeted from ${config.source}`);
 }
 
 // A flat set of named nodes is enough: tracks bind by node name and hold local transforms.

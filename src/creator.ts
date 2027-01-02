@@ -69,6 +69,7 @@ import {
 import type { WardrobeLayerKey } from './creator/wardrobeLayers';
 import { createColorActions, extractColorsFromSkin } from './creator/swatches';
 import { createSkinGalleryApi } from './creator/skinGallery';
+import { setDailyDressSkins } from './creator/skinSource';
 import { creatorScope } from './creator/lifecycle';
 import { buildSkinCheckPanel, isSkinCheckRoute } from './creator/skinCheckPanel';
 import { mountPanels, type CreatorPanel } from './creator/panels';
@@ -698,6 +699,7 @@ export function initCreator(): void {
       wardrobeApi.renderWardrobeLibraries();
     }
   })();
+  void loadDailyDressSkins();
   void wardrobeApi.ensureWardrobeLibrariesLoaded();
 
   const downloadBtn = document.getElementById('creator-download-btn');
@@ -733,6 +735,18 @@ export function initCreator(): void {
       if (handler) handler(e);
     }
   });
+}
+
+/** The copied Daily Dress library (server/dailyDressSkins.js); there is none without the Styler. */
+async function loadDailyDressSkins(): Promise<void> {
+  try {
+    const res = await fetch('/wardrobe/daily-dress/index.json');
+    if (!res.ok || !(res.headers.get('content-type') ?? '').includes('json')) return;
+    const skins = (await res.json()) as SkinEntry[];
+    if (Array.isArray(skins)) setDailyDressSkins(skins);
+  } catch {
+    // The panel keeps showing the editor's own skins.
+  }
 }
 
 /** Load a skin from a path (e.g. /wardrobe/skins/...). */
