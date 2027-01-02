@@ -29,6 +29,7 @@ import {
   getLayer3DPartVisible,
   setActiveTool,
   normalizeLayerStateForNonEditMode,
+  dressBeforeLeaving,
   unregisterCreatorShortcuts,
   getFocusedCreationEnabled,
   setFocusedCreationEnabled,
@@ -44,7 +45,12 @@ import { getArmorFocus, onArmorFocusChanged } from './creator/armorPanel';
 import { createArmorController } from './armor/armorController';
 import { ELYTRA, armorLoadoutSlice, getArmorLoadout } from './armor/catalog';
 import { getPreviewPreset } from './viewer/previewPresets';
-import { getStyleFocus, onStyleFocusChanged } from './creator/stylePanel';
+import { getMeFocus, onMeFocusChanged } from './creator/mePanel';
+import { getOutfitFocus, onOutfitFocusChanged, type OutfitSection } from './creator/outfitsPanel';
+import { getWardrobeView, onDressingChanged } from './creator/dressing';
+import { stageToWorld } from './domain/groupDance';
+import { createLineupController } from './controllers/lineupController';
+import { STARTER_SKIN_PATH } from './creator/dressing';
 import { createCharacterController } from './controllers/character';
 import {
   type CharacterState,
@@ -185,7 +191,7 @@ const FALLBACK_SKINS: SkinEntry[] = [
 ];
 
 /** Skin shown on page load (temporary: a good base for testing Make it me). */
-const DEFAULT_SKIN_PATH = '/wardrobe/skins/2024_03_25_sasha-base--updated--22427415.png';
+const DEFAULT_SKIN_PATH = STARTER_SKIN_PATH;
 
 const FALLBACK_ANIMATIONS: AnimationEntry[] = [
   { path: '/animations/animations.glb', key: 'bored', label: 'Bored' },
@@ -257,7 +263,7 @@ const previewRouteController = createPreviewRouteController(
 // Route and layout helpers
 // -----------------------------------------------------------------------------
 
-function getCreatorHash(mode: EditMode = EDIT_MODE_WARDROBE): string {
+function getCreatorHash(mode: EditMode = EDIT_MODE_STYLE): string {
   return `#/creator/${mode}`;
 }
 
@@ -369,6 +375,7 @@ let sequencesList: Sequence[] = [];
 // and deferring avoids temporal-dead-zone runtime errors during initial load.
 setApplyRouteCallback(applyRoute);
 setCreatorExitCallback(() => {
+  dressBeforeLeaving();
   normalizeLayerStateForNonEditMode();
   setActiveTool('navigate');
 });
@@ -463,7 +470,7 @@ const router = createRouter({
     getCanvasPopulated: getCreatorCanvasPopulated,
     loadSkinFromPath,
   },
-  defaultCreatorMode: EDIT_MODE_WARDROBE,
+  defaultCreatorMode: EDIT_MODE_STYLE,
   creatorPose: () => app.get('creatorPose'),
   previewRuntime,
   getRoute,
@@ -587,19 +594,56 @@ function setupStyleFocusCamera(): void {
     const preset = getPreviewPreset(presetKey);
     void app.get('creatorPose').animateCameraToCreatorView(presetPoseAt(preset, char.container.position, app.get('creatorPose').getCharacterYaw()));
   };
-  const focusCamera = (section: ReturnType<typeof getStyleFocus>) => {
+  const focusCamera = (section: ReturnType<typeof getMeFocus>) => {
     if (getRoute() !== 'creator' || getEditMode() !== EDIT_MODE_STYLE) return;
     // Hair needs shoulders/back in view; the face wants a close-up.
-    moveCamera(section === 'face' ? 'head' : section === 'hair' ? 'top' : 'fullOutfit');
+    moveCamera(section === 'eyes' ? 'head' : section === 'hair' ? 'top' : 'fullOutfit');
   };
-  onStyleFocusChanged(focusCamera);
+  onMeFocusChanged(focusCamera);
   // Leaving the Me tab: don't strand the other modes on a hair/face close-up.
   creatorModeSlice.subscribe((detail) => {
     if (getRoute() !== 'creator') return;
     if (detail.previousMode === EDIT_MODE_STYLE && detail.mode !== EDIT_MODE_STYLE) moveCamera('fullOutfit');
   });
   // Loaded straight into the Me tab: the panel announced its section before this hook existed.
-  window.setTimeout(() => focusCamera(getStyleFocus()), 300);
+  window.setTimeout(() => focusCamera(getMeFocus()), 300);
+}
+
+/** The stage views keep the sides clear: the models may use nearly the whole width. */
+const STAGE_WIDTH_USED = 0.9;
+
+/** The part of the model each Wardrobe row is about. */
+const OUTFIT_FOCUS_PRESETS: Record<OutfitSection, 'fullOutfit' | 'center' | 'bottom' | 'legs'> = {
+  outfit: 'fullOutfit',
+  top: 'center',
+  bottom: 'bottom',
+  shoes: 'legs',
+  accessory: 'fullOutfit',
+};
+
+/** Wardrobe tab, outfits view: opening Top, Bottom or Shoes moves the camera in on that part. */
+function focusOutfitCamera(): void {
+  if (getRoute() !== 'creator' || getEditMode() !== EDIT_MODE_WARDROBE) return;
+  const char = getCharacter(getPrimaryCharacterId());
+  if (!char) return;
+  const preset = getPreviewPreset(getWardrobeView() === 'outfits' ? OUTFIT_FOCUS_PRESETS[getOutfitFocus()] : 'fullOutfit');
+  const origin = char.container.position;
+  const position = new THREE.Vector3(preset.cameraPosition.x, preset.cameraPosition.y, preset.cameraPosition.z).add(origin);
+  const target = new THREE.Vector3(preset.cameraTarget.x, preset.cameraTarget.y, preset.cameraTarget.z).add(origin);
+  void app.get('creatorPose').animateCameraToCreatorView({ position, target, fov: preset.fov ?? 35 });
+}
+
+function setupOutfitFocusCamera(): void {
+  onOutfitFocusChanged(focusOutfitCamera);
+  let view = getWardrobeView();
+  onDressingChanged(() => {
+    // Back from the lineup (which frames itself) or from whole skins: look at the open row again.
+    if (view !== getWardrobeView() && getWardrobeView() === 'outfits') focusOutfitCamera();
+    view = getWardrobeView();
+  });
+  creatorModeSlice.subscribe((detail) => {
+    if (detail.mode === EDIT_MODE_WARDROBE && getWardrobeView() === 'outfits') window.setTimeout(focusOutfitCamera, 0);
+  });
 }
 
 function setupCreatorPreviewDirtySubscription(): void {
@@ -695,7 +739,7 @@ async function main(): Promise<void> {
   const initialRoute = parseHashToRouteInfo();
   document.body.dataset.route = initialRoute.route;
   if (initialRoute.route === 'creator') {
-    document.body.dataset.editMode = initialRoute.creatorMode ?? EDIT_MODE_WARDROBE;
+    document.body.dataset.editMode = initialRoute.creatorMode ?? EDIT_MODE_STYLE;
   }
 
   const sceneContext = app.provide('scene', initViewerScene(container, params) as AppSceneContext);
@@ -975,6 +1019,30 @@ async function main(): Promise<void> {
     getCast: () => exportCast ?? intros?.getCast() ?? [],
     getCameraSerial: studioStage.userCameraSerial,
   });
+  const lineup = createLineupController({
+    getSceneContext,
+    getLead: () => getCharacter(getPrimaryCharacterId()),
+    getFacing: () => animationManager.getFacing(),
+    loadCharacter: characterController.loadCharacter,
+    getSkins: () => skinsList,
+    getAnimations: () => animationsList,
+    preprocessSkinTexture,
+    applySkinToModel,
+    placeholderSkin: DEFAULT_SKIN_PATH,
+    frameLineup: (halfWidth, forward) => {
+      // Same angle as the creator looks at the model from, far enough back that the stage fits.
+      // The camera's target is the middle of the stage, so turning and zooming go round all of it.
+      const pose = app.get('creatorPose').getCreatorCameraPose();
+      const { clientWidth, clientHeight } = sceneContext.renderer.domElement;
+      const halfViewPerDistance = Math.tan(THREE.MathUtils.degToRad(35 / 2)) * (clientWidth / Math.max(1, clientHeight)) * STAGE_WIDTH_USED;
+      const distance = THREE.MathUtils.clamp(halfWidth / halfViewPerDistance, 4.5, 22);
+      const middle = stageToWorld({ side: 0, forward }, animationManager.getFacing());
+      const target = pose.target.clone().add(new THREE.Vector3(middle.x, 0, middle.z));
+      const away = pose.position.clone().sub(pose.target).normalize().multiplyScalar(distance);
+      return app.get('creatorPose').animateCameraToCreatorView({ position: target.clone().add(away), target, fov: 35 });
+    },
+    frameModel: focusOutfitCamera,
+  });
   const leadDress = {
     getCharacter: () => getCharacter(getPrimaryCharacterId()),
     switchSkin: (path: string) => characterController.switchSkin(getPrimaryCharacterId(), path),
@@ -1035,6 +1103,7 @@ async function main(): Promise<void> {
     getRoute,
     getEditMode,
     creatorPoseController,
+    recenterGroup: () => lineup.reframe(),
   });
 
   createFocusedCreationController({
@@ -1188,6 +1257,7 @@ async function main(): Promise<void> {
     blockWorld?.standOnGround(Object.values(sceneContext.characters).map((c) => c.container));
     app.tryGet('selection')?.update(delta, route);
     studioDancers.update(delta, route); // after studio.update: mirrors what it applied this frame
+    lineup.update(delta, route);
     heldItems.update(route);
     const target = sceneContext.controls.target;
     setSunFocus(target.x, target.z, sceneContext.camera.position.distanceTo(target), blockWorld?.isShown() ? blockWorld.heightAt(target) : 0);
@@ -1402,6 +1472,7 @@ async function main(): Promise<void> {
   previewRuntime.installCaptureApi();
   setupArmorFocusCamera();
   setupStyleFocusCamera();
+  setupOutfitFocusCamera();
   animationLoopController.animate();
 }
 

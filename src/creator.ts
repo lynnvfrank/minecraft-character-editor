@@ -31,7 +31,9 @@ import {
 } from './creator/index';
 import { buildSaveDownloadPanel } from './creator/saveDownloadPanel';
 import { getOutfitsStore } from './state/outfitsStore';
-import { buildArmModelPanel } from './creator/armModelPanel';
+import { buildArmModelPanel, getChosenArmModel, getResolvedArmModel, onArmSettingChanged } from './creator/armModelPanel';
+import { createSkinOrigins, sameSkin } from './creator/shownSkins';
+import { fitSkinArms } from './skin/armConvert';
 import { buildArmorPanel } from './creator/armorPanel';
 import {
   installGridTagging,
@@ -42,17 +44,11 @@ import {
   tagUndoDepth,
   undoTagStroke,
 } from './creator/skinTagEditing';
-import { applyWornMe, onWornMeChanged } from './creator/myMesSection';
-import {
-  buildStylePanel,
-  getStyleTargetColor,
-  isStyleColorTargetActive,
-  noteStyleUndoRedo,
-  onLockedLookChanged,
-  onStyleTargetChanged,
-  setStyleTargetColor,
-  styleWithLockedLook,
-} from './creator/stylePanel';
+import { applyDressing, dressBeforeLeaving, dressedPixelsNow, dressingSettled, getWardrobeView, initDressing, isShowingMe, redressMe, setWardrobeView, wholeOutfit } from './creator/dressing';
+import { buildMePanel } from './creator/mePanel';
+import { buildOutfitsPanel } from './creator/outfitsPanel';
+import { createPartsSection } from './creator/skinPartsSection';
+import { toSkinSize } from './creator/styleSources';
 import * as skinIO from './creator/skinIO';
 import * as undo from './creator/undo';
 import * as brush from './creator/brush';
@@ -82,14 +78,14 @@ import { mountPanels, type CreatorPanel } from './creator/panels';
 import { createCreatorState } from './state';
 import {
   creatorCanvasSlice,
+  creatorSkinLoadSlice,
   creatorFocusedCreationSlice,
   creatorModeSlice,
   creatorSwatchPaletteSlice,
   creatorTexturePositionSlice,
   creatorToolsSlice,
-  creatorColorSlice,
 } from './state/creatorSlices';
-import { EDIT_MODE_2D, EDIT_MODE_3D, EDIT_MODE_STYLE, type DrawingTool, type EditMode, type PartSide } from './creator/api';
+import { EDIT_MODE_2D, EDIT_MODE_3D, type DrawingTool, type EditMode, type PartSide } from './creator/api';
 import {
   PAINT_BRUSH_SCHEMA_VERSION,
   PAINT_BRUSH_TOOL_CONFIG,
@@ -158,6 +154,45 @@ let creatorCurrentSkinPath: string | null = null;
 
 let loadSkinFromPathFn: (path: string) => Promise<void> = async () => {};
 
+/** Canvases whose arms were redrawn in the 2D and 3D tabs, so another width starts from the original. */
+const armFits = createSkinOrigins();
+
+function toWorkImage(data: Uint8ClampedArray): ImageData {
+  const image = new ImageData(WORK_SIZE, WORK_SIZE);
+  image.data.set(data);
+  return image;
+}
+
+/** An outfit in the arm width the user asked for, or null when it already is (or it's on Auto). */
+function fitOutfitArms(data: Uint8ClampedArray): Uint8ClampedArray | null {
+  const chosen = getChosenArmModel();
+  return chosen ? fitSkinArms(data, chosen, WORK_SIZE) : null;
+}
+
+/** The arm width was changed: redraw the sleeves of the skin being edited (undoable). */
+function refitCanvasArms(): void {
+  if (!creatorCanvasPopulated) return;
+  const ctx = getSkinCanvas().getContext('2d', { willReadFrequently: true });
+  const model = getResolvedArmModel();
+  if (!ctx || !model) return;
+  const before = ctx.getImageData(0, 0, WORK_SIZE, WORK_SIZE).data;
+  const source = armFits.sourceOf(before) ?? before;
+  const after = fitSkinArms(source, model, WORK_SIZE) ?? source;
+  if (sameSkin(before, after)) return;
+  ctx.putImageData(toWorkImage(after), 0, 0);
+  armFits.remember(after, source);
+  pushUndoLoad(before, after);
+  updateAllUndoRedoButtons();
+  if (blockyCtx) blockyEditor.renderToDisplay(blockyCtx);
+  creatorCanvasSlice.notify();
+}
+
+function pushUndoLoad(beforeData: Uint8ClampedArray, afterData: Uint8ClampedArray): void {
+  state.redoStack = [];
+  state.undoStack.push({ type: 'load', beforeData, afterData });
+  if (state.undoStack.length > UNDO_LIMIT) state.undoStack.shift();
+}
+
 const wardrobeApi = createWardrobeApi({
   getSkinCanvas,
   captureCanvasImageData,
@@ -186,9 +221,10 @@ const wardrobeApi = createWardrobeApi({
   animateModePanelOut: modePanelTransitions.animateModePanelOut,
   getFocusedCreationEnabled: () => state.focusedCreationEnabled,
   finalizeComposite: (data) => {
-    const styled = styleWithLockedLook(data);
-    return applyWornMe(styled ?? data) ?? styled;
+    const fitted = fitOutfitArms(data.data);
+    return fitted ? toWorkImage(fitted) : data;
   },
+  unfitArms: armFits.sourceOf,
 });
 
 const skinGalleryApi = createSkinGalleryApi({
@@ -200,14 +236,14 @@ const skinGalleryApi = createSkinGalleryApi({
   applyColorToUI,
   updateAllUndoRedoButtons,
   renderToDisplay: () => { if (blockyCtx) blockyEditor.renderToDisplay(blockyCtx); },
-  exportTo64x64DataURL: () => skinIO.exportTo64x64DataURL(getSkinCanvas()),
+  exportTo64x64DataURL: () => exportTo64x64DataURL(),
   getCapture3DThumbnail,
   loadSkinToCanvas: skinIO.loadSkinToCanvas,
   captureCanvasForUndo: skinIO.captureCanvasImageData,
-  pushUndoLoad: (beforeData, afterData) => {
-    state.redoStack = [];
-    state.undoStack.push({ type: 'load', beforeData, afterData });
-    if (state.undoStack.length > UNDO_LIMIT) state.undoStack.shift();
+  pushUndoLoad,
+  onSkinLoaded: (loaded) => {
+    armFits.forget(loaded);
+    wardrobeApi.noteSkinLoaded(loaded);
   },
   swatchMax: SWATCH_MAX,
   getWardrobeBaseSkinPath: wardrobeApi.getWardrobeBaseSkinPath,
@@ -277,7 +313,6 @@ function performUndo(): void {
     return;
   }
   if (!blockyCtx) return;
-  noteStyleUndoRedo();
   undo.performUndo({
     undoStack: state.undoStack,
     redoStack: state.redoStack,
@@ -304,7 +339,6 @@ function performRedo(): void {
     return;
   }
   if (!blockyCtx) return;
-  noteStyleUndoRedo();
   undo.performRedo({
     undoStack: state.undoStack,
     redoStack: state.redoStack,
@@ -348,21 +382,31 @@ export function updateHoverInfo(part: string | null, skinX: number, skinY: numbe
   reportTexturePosition(part, skinX, skinY, hoverColor);
 }
 
-/** Current color for the shared picker/swatches: the selected look part in the Me tab, else the paint color. */
-function getPickerColor(): string {
-  return (isStyleColorTargetActive() && getStyleTargetColor()) || state.currentColor;
+/** Put a skin made from Me on the canvas and refresh everything that shows it. */
+function writeDressedSkin(work: Uint8ClampedArray): void {
+  const canvas = getSkinCanvas();
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return;
+  ctx.putImageData(toWorkImage(work), 0, 0);
+  creatorCanvasPopulated = true;
+  state.skinSwatchColors = extractColorsFromSkin(canvas, SWATCH_MAX);
+  if (blockyCtx) blockyEditor.renderToDisplay(blockyCtx);
+  updateAllUndoRedoButtons();
+  // The arms may have changed width, and the parts shown in 2D and 3D belong to the new skin.
+  creatorSkinLoadSlice.notify({ path: null });
+  creatorCanvasSlice.notify();
 }
 
-/** Apply a color from the shared picker/swatches; in the Me tab it recolors the selected look part. */
-function applyPickerColor(hex: string, addToSwatchList = true, markAsUserSelected = true): void {
-  if (!isStyleColorTargetActive()) {
-    applyColorToUI(hex, addToSwatchList, markAsUserSelected);
-    return;
-  }
-  const normalized = hex.slice(0, 7).toLowerCase();
-  setStyleTargetColor(normalized);
-  if (addToSwatchList) addToSwatch(normalized);
-  creatorColorSlice.notify({ color: normalized });
+/** The Wardrobe tab opened on whole skins, or was switched to them: start from what is worn now. */
+function enterWholeSkinsView(): void {
+  void dressingSettled().then(() => {
+    if (state.editMode !== 'wardrobe' || getWardrobeView() !== 'skins') return;
+    wardrobeApi.resetWardrobeSelections();
+    wardrobeApi.captureWardrobeBaseFromCurrentCanvas(creatorCurrentSkinPath);
+    void wardrobeApi.resolveWardrobeComposite();
+    wardrobeApi.renderWardrobeLibraries();
+    wardrobeApi.showWardrobeLibraryPanel(wardrobeApi.getWardrobeSelectedLayer());
+  });
 }
 
 function buildCreatorPanels(): void {
@@ -371,22 +415,22 @@ function buildCreatorPanels(): void {
     applyColor: applyColorToUI,
   };
   const colorPickerCtx = {
-    getCurrentColor: getPickerColor,
-    applyColor: applyPickerColor,
+    getCurrentColor: () => state.currentColor,
+    applyColor: applyColorToUI,
   };
   const swatchesCtx = {
     getSwatchColors: () =>
       state.activeSwatchPalette === 'history' ? state.swatchColors : state.skinSwatchColors,
     getSwatchColorsForPalette: (paletteId: 'history' | 'skin') =>
       paletteId === 'history' ? state.swatchColors : state.skinSwatchColors,
-    getCurrentColor: getPickerColor,
+    getCurrentColor: () => state.currentColor,
     getMaxSwatchCount: () => SWATCH_MAX,
     getActivePalette: () => state.activeSwatchPalette,
     setActivePalette: (paletteId: 'history' | 'skin') => {
       state.activeSwatchPalette = paletteId;
       creatorSwatchPaletteSlice.notify();
     },
-    applyColor: applyPickerColor,
+    applyColor: applyColorToUI,
     setSwatchColor: setSwatchAt,
   };
   const skinLayersCtx = {
@@ -433,16 +477,21 @@ function buildCreatorPanels(): void {
     updateCanvasCursor,
   };
 
-  onStyleTargetChanged((hex) => creatorColorSlice.notify({ color: hex }));
-  // Locked look toggled or its face finished loading: refresh the outfit shown in the Wardrobe.
-  creatorScope.track(onLockedLookChanged(() => {
-    if (state.editMode === 'wardrobe') void wardrobeApi.resolveWardrobeComposite();
-  }));
   creatorScope.track(onTagEditingChanged(updateAllUndoRedoButtons));
   creatorScope.track(onTagStrokeEnd(updateAllUndoRedoButtons));
-  creatorScope.track(onWornMeChanged(() => {
-    if (state.editMode === 'wardrobe') void wardrobeApi.resolveWardrobeComposite();
+  creatorScope.track(onArmSettingChanged(() => {
+    if (isShowingMe()) redressMe();
+    else if (state.editMode === 'wardrobe') void wardrobeApi.resolveWardrobeComposite();
+    else if (isCreatorEditMode(state.editMode)) refitCanvasArms();
   }));
+  initDressing({
+    getSkinCanvas,
+    writeCanvas: writeDressedSkin,
+    pushUndoLoad,
+    updateUndoRedoButtons: updateAllUndoRedoButtons,
+    getEditMode: () => state.editMode,
+    getChosenArms: getChosenArmModel,
+  }, creatorScope);
   const panels: CreatorPanel[] = [
     { name: 'colorToolbar', mount: () => buildColorToolbar(colorToolbarCtx) },
     { name: 'colorPicker', mount: (scope) => buildColorPickerPanel(colorPickerCtx, scope) },
@@ -471,23 +520,34 @@ function buildCreatorPanels(): void {
       },
     },
     { name: 'armModel', mount: (scope) => buildArmModelPanel(scope) },
+    { name: 'me', mount: (scope) => buildMePanel({ setEditMode: (mode) => setEditMode(mode, { fromUserModeNavigation: true }) }, scope) },
     {
-      name: 'style',
-      mount: () =>
-        buildStylePanel({
-          getSkinCanvas,
-          onCanvasChange: () => {
-            if (blockyCtx) blockyEditor.renderToDisplay(blockyCtx);
-            creatorCanvasSlice.notify();
+      name: 'outfits',
+      mount: (scope) =>
+        buildOutfitsPanel({
+          getEditMode: () => state.editMode,
+          setEditMode: (mode) => setEditMode(mode, { fromUserModeNavigation: true }),
+          onViewChanged: (view) => {
+            if (view === 'skins') enterWholeSkinsView();
+            else {
+              wardrobeApi.showWardrobeLibraryPanel(null);
+              if (isShowingMe()) redressMe();
+            }
           },
-          pushUndoLoad: (beforeData, afterData) => {
-            state.redoStack = [];
-            state.undoStack.push({ type: 'load', beforeData, afterData });
-            if (state.undoStack.length > UNDO_LIMIT) state.undoStack.shift();
+        }, scope),
+    },
+    {
+      name: 'skinParts',
+      mount: () => {
+        createPartsSection({
+          // Me is put together from several skins: it has no file of its own to load parts from.
+          getSkinPath: () => (isShowingMe() ? null : creatorCurrentSkinPath),
+          getCanvasSkin: () => {
+            const c2d = getSkinCanvas().getContext('2d', { willReadFrequently: true });
+            return c2d ? toSkinSize(c2d.getImageData(0, 0, WORK_SIZE, WORK_SIZE).data) : null;
           },
-          updateUndoRedoButtons: updateAllUndoRedoButtons,
-          getSkinPath: () => creatorCurrentSkinPath,
-        }),
+        });
+      },
     },
     { name: 'skinTagCallouts', mount: (scope) => { scope.track(installGridTagging()); } },
     {
@@ -497,8 +557,9 @@ function buildCreatorPanels(): void {
           getSkinPath: () => creatorCurrentSkinPath,
           loadSkinFromPath: (path) => skinGalleryApi.loadSkinFromPath(path),
           tryOnMe: (path) => {
+            setWardrobeView('outfits');
             location.hash = '#/creator/wardrobe';
-            window.setTimeout(() => void wardrobeApi.selectWardrobeOutfit(path), 0);
+            window.setTimeout(() => applyDressing(wholeOutfit(path)), 0);
           },
         }),
     },
@@ -616,10 +677,9 @@ export function initCreator(): void {
     updateSkinHoverPreview,
   };
   buildCreatorPanels();
-  if (state.editMode === 'wardrobe') {
-    wardrobeApi.captureWardrobeBaseFromCurrentCanvas(creatorCurrentSkinPath);
-  }
-  wardrobeApi.showWardrobeLibraryPanel(state.editMode === 'wardrobe' ? wardrobeApi.getWardrobeSelectedLayer() : null);
+  const wholeSkins = state.editMode === 'wardrobe' && getWardrobeView() === 'skins';
+  if (wholeSkins) wardrobeApi.captureWardrobeBaseFromCurrentCanvas(creatorCurrentSkinPath);
+  wardrobeApi.showWardrobeLibraryPanel(wholeSkins ? wardrobeApi.getWardrobeSelectedLayer() : null);
   blockyEditor.rebuildBlockyGrid(blockyCtx);
   blockyEditor.buildRulers();
   blockyEditor.setupBlockyGridEvents(blockyCtx);
@@ -780,17 +840,9 @@ export function setEditMode(
     previousMode,
     fromUserModeNavigation: options.fromUserModeNavigation === true,
   });
-  // The shared color picker edited the Me tab's look while there; show the paint color again.
-  if (previousMode === EDIT_MODE_STYLE && mode !== EDIT_MODE_STYLE) {
-    creatorColorSlice.notify({ color: state.currentColor });
-  }
 
-  if (mode === 'wardrobe') {
-    wardrobeApi.resetWardrobeSelections();
-    wardrobeApi.captureWardrobeBaseFromCurrentCanvas(creatorCurrentSkinPath);
-    void wardrobeApi.resolveWardrobeComposite();
-    wardrobeApi.renderWardrobeLibraries();
-    wardrobeApi.showWardrobeLibraryPanel(wardrobeApi.getWardrobeSelectedLayer());
+  if (mode === 'wardrobe' && getWardrobeView() === 'skins') {
+    enterWholeSkinsView();
   } else {
     wardrobeApi.showWardrobeLibraryPanel(null);
   }
@@ -798,6 +850,8 @@ export function setEditMode(
     syncCreatorModeUrl(mode);
   }
 }
+
+export { dressBeforeLeaving };
 
 export function normalizeLayerStateForNonEditMode(): void {
   if (!isCreatorEditMode(state.editMode)) return;
@@ -1138,5 +1192,12 @@ export function applySampledColor(hex: string): void {
 // --- Public API: export ---
 /** Export current skin as 64×64 data URL. */
 export function exportTo64x64DataURL(): string {
-  return skinIO.exportTo64x64DataURL(getSkinCanvas());
+  // On the Me tab the canvas shows Me before getting dressed; what is kept or sent is Me dressed.
+  const dressed = dressedPixelsNow();
+  if (!dressed) return skinIO.exportTo64x64DataURL(getSkinCanvas());
+  const canvas = document.createElement('canvas');
+  canvas.width = WORK_SIZE;
+  canvas.height = WORK_SIZE;
+  canvas.getContext('2d')?.putImageData(toWorkImage(dressed), 0, 0);
+  return skinIO.exportTo64x64DataURL(canvas);
 }

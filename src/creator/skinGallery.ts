@@ -36,6 +36,8 @@ export type SkinGalleryDeps = {
   ) => Promise<{ beforeData: Uint8ClampedArray; afterData: Uint8ClampedArray } | null>;
   captureCanvasForUndo: (canvas: HTMLCanvasElement) => Uint8ClampedArray;
   pushUndoLoad: (beforeData: Uint8ClampedArray, afterData: Uint8ClampedArray) => void;
+  /** A skin's pixels are on the canvas, before anyone is told about it. */
+  onSkinLoaded: (loaded: Uint8ClampedArray) => void;
   swatchMax: number;
   getWardrobeBaseSkinPath: () => string | null;
 };
@@ -51,6 +53,19 @@ function savedOutfitSkins(): SkinEntry[] {
   return getOutfitsStore()
     .list()
     .map((o) => ({ path: o.dataUrl, label: o.label, preview: outfitPreviews.get(o.id) ?? o.dataUrl }));
+}
+
+const outfitSkinListeners = new Set<() => void>();
+
+/** Every skin the user can pick: the library, then the outfits they kept. */
+export function getOutfitSkins(): SkinEntry[] {
+  return [...manifestOutfitSkins, ...savedOutfitSkins()];
+}
+
+/** Notified when that list changes (it loads after the panels are built). */
+export function onOutfitSkinsChanged(fn: () => void): () => void {
+  outfitSkinListeners.add(fn);
+  return () => outfitSkinListeners.delete(fn);
 }
 
 export type SkinGalleryApi = {
@@ -77,6 +92,7 @@ export function createSkinGalleryApi(deps: SkinGalleryDeps): SkinGalleryApi {
     loadSkinToCanvas,
     captureCanvasForUndo,
     pushUndoLoad,
+    onSkinLoaded,
     swatchMax,
   } = deps;
 
@@ -87,6 +103,7 @@ export function createSkinGalleryApi(deps: SkinGalleryDeps): SkinGalleryApi {
     setCreatorCurrentSkinPath(path);
     setCreatorCanvasPopulated(true);
     const { beforeData, afterData } = result;
+    onSkinLoaded(afterData);
     state.redoStack = [];
     pushUndoLoad(beforeData, afterData);
     state.skinSwatchColors = extractColorsFromSkin(canvas, swatchMax);
@@ -105,6 +122,7 @@ export function createSkinGalleryApi(deps: SkinGalleryDeps): SkinGalleryApi {
   }
 
   function renderOutfitsPanel(): void {
+    outfitSkinListeners.forEach((fn) => fn());
     const container = document.getElementById('creator-skin-selector');
     if (!container) return;
     const editorSkins = [...manifestOutfitSkins, ...savedOutfitSkins()];

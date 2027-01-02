@@ -1,6 +1,7 @@
 /**
- * Me tab › Parts: detect what each pixel of the base skin is (skin, hair, eyes, outfit, ...),
- * show it as colored call-outs, fix it with a brush, and save it with the skin.
+ * The Parts panel of the 2D and 3D tabs: detect what each pixel of the skin is (skin, hair, eyes,
+ * outfit, ...), show it as colored call-outs, fix it with a brush, and save it with the skin.
+ * Marked skins are what the Me and Wardrobe tabs take hair, eyes, skin and clothes from.
  */
 import {
   CORE_TAGS,
@@ -36,18 +37,8 @@ import { libraryTagsPath, loadSkinTags, saveSkinTags } from './skinTagStore';
 export interface PartsSectionDeps {
   /** Path of the skin last loaded into the creator (a library path, a data URL, or null). */
   getSkinPath: () => string | null;
-  /** Hair settings from the My hair section, so detection matches the restyle. */
-  getHairOptions: () => { tolerance: number; includeBodyHair: boolean; hairAdd: Set<number>; hairRemove: Set<number> };
   /** The skin on the editor canvas now, at 64x64 (for tagging from the 2D and 3D tabs). */
   getCanvasSkin: () => ImageData | null;
-}
-
-export interface PartsSection {
-  body: HTMLElement;
-  /** The Me tab captured a (new) base skin. `carry` keeps the current tags (e.g. after Apply). */
-  setBase: (base: ImageData, carry?: boolean) => void;
-  /** Save now if there are unsaved changes (when the look is locked in). */
-  saveIfChanged: () => Promise<void>;
 }
 
 const CUSTOM_PARTS_KEY = 'blockygotchi.customParts.v1';
@@ -281,12 +272,9 @@ function isBlank(skin: ImageData): boolean {
   return true;
 }
 
-export function createPartsSection(deps: PartsSectionDeps): PartsSection {
+export function createPartsSection(deps: PartsSectionDeps): void {
   const status = createEl('p', { className: 'creator-style-hint creator-style-parts-status', role: 'status' });
   const detectBtn = createEl('button', { type: 'button', className: 'creator-tools-panel-btn', title: 'Guess the parts again from the skin (replaces your fixes)' }, 'Detect');
-  const saveBtn = createEl('button', { type: 'button', className: 'creator-tools-panel-btn creator-style-primary', title: 'Keep these parts with this skin' }, 'Save');
-  const hint = createEl('p', { className: 'creator-style-hint' }, 'Point at a part to see it light up on the model. Click one to fix it by painting.');
-  const palette = buildPalette();
   const palette2d = buildPalette();
   const save2dBtn = createEl('button', { type: 'button', className: 'creator-tools-panel-btn creator-style-primary', title: 'Keep these parts with this skin' }, 'Save');
   const panel2d = createEl('div', { id: 'creator-parts-2d-panel', className: 'creator-canvas-overlays-panel creator-parts-2d-panel creator-mode-panel-hidden', role: 'region', 'aria-label': 'Parts' },
@@ -295,18 +283,11 @@ export function createPartsSection(deps: PartsSectionDeps): PartsSection {
     palette2d.el,
     palette2d.brushLine,
     palette2d.addRow,
-    createEl('div', { className: 'creator-style-actions' }, save2dBtn),
+    status,
+    createEl('div', { className: 'creator-style-actions' }, detectBtn, save2dBtn),
     createEl('a', { href: '#/skins', className: 'creator-style-hint creator-parts-check-link', title: 'Go through the wardrobe skins one by one and fix their parts' }, 'Check the wardrobe skins →'),
   );
   (document.getElementById('creator-upper-right-panels-root')?.parentElement ?? document.body).appendChild(panel2d);
-  const body = createEl('div', { className: 'creator-style-parts' },
-    status,
-    hint,
-    palette.el,
-    palette.brushLine,
-    palette.addRow,
-    createEl('div', { className: 'creator-style-actions' }, detectBtn, saveBtn),
-  );
 
   let base: ImageData | null = null;
   let fingerprint: string | null = null;
@@ -342,7 +323,6 @@ export function createPartsSection(deps: PartsSectionDeps): PartsSection {
     const brush = getTagBrush();
     const suggested = getTagSuggestion();
     const suggest = suggested ? { tag: suggested.tag, count: suggested.pixels.size } : null;
-    palette.sync(map != null, counts, brush, suggest);
     palette2d.sync(map != null, counts, brush, suggest);
     detectBtn.disabled = !base;
     const changed = changedPixels();
@@ -355,7 +335,7 @@ export function createPartsSection(deps: PartsSectionDeps): PartsSection {
       : changed == null ? 'These parts haven\'t been saved with this skin yet'
         : changed === 0 ? 'Nothing has changed since the last save'
           : 'Keep these parts with this skin';
-    for (const btn of [saveBtn, save2dBtn]) {
+    for (const btn of [save2dBtn]) {
       btn.disabled = !dirty;
       btn.textContent = label;
       btn.title = title;
@@ -365,8 +345,7 @@ export function createPartsSection(deps: PartsSectionDeps): PartsSection {
 
   const detect = () => {
     if (!base) return;
-    const hair = deps.getHairOptions();
-    setEditedTagMap(detectSkinTags(base, hair));
+    setEditedTagMap(detectSkinTags(base));
     edited = false;
     checked = false;
     editedSinceSave = false;
@@ -433,7 +412,6 @@ export function createPartsSection(deps: PartsSectionDeps): PartsSection {
   };
 
   detectBtn.addEventListener('click', detect);
-  saveBtn.addEventListener('click', () => void save());
   save2dBtn.addEventListener('click', () => void save());
   /** In the 2D and 3D tabs the parts follow the skin on the canvas (loaded or detected). */
   const followCanvas = () => {
@@ -450,8 +428,8 @@ export function createPartsSection(deps: PartsSectionDeps): PartsSection {
     if (inPartsTab() && (!base || isBlank(base))) followCanvas();
   }));
   creatorScope.track(creatorModeSlice.subscribe((detail) => {
-    // The brush carries between the Me, 2D and 3D tabs (they all paint parts), not elsewhere.
-    if (detail.mode !== 'style' && detail.mode !== '2d' && detail.mode !== '3d') setTagBrush(null);
+    // The brush carries between the 2D and 3D tabs (both paint parts), not elsewhere.
+    if (detail.mode !== '2d' && detail.mode !== '3d') setTagBrush(null);
     if (detail.mode === '2d' || detail.mode === '3d') followCanvas();
   }));
   if (document.body.dataset.editMode === '2d' || document.body.dataset.editMode === '3d') followCanvas();
@@ -482,10 +460,4 @@ export function createPartsSection(deps: PartsSectionDeps): PartsSection {
     partsCheck = null;
   });
   sync();
-
-  return {
-    body,
-    setBase,
-    saveIfChanged: async () => { if (isDirty()) await save(); },
-  };
 }

@@ -1,0 +1,417 @@
+/* Me and Wardrobe tabs: the choices on the right (src/creator/choicePanel.ts). */
+.creator-choice-panel {
+  display: none;
+  color: var(--text);
+}
+body[data-route="creator"] .creator-choice-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  bottom: 0.75rem;
+  z-index: 20;
+  width: var(--creator-right-panel-width);
+  box-sizing: border-box;
+  background: rgba(var(--panel-rgb), 0.92);
+  border: 1px solid rgba(var(--fg-rgb), 0.15);
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.85rem;
+  box-shadow: 0 4px 16px rgba(var(--shadow-rgb), 0.4);
+}
+body[data-route="creator"] .creator-choice-panel.creator-mode-panel-hidden,
+body[data-route="creator"]:not([data-wardrobe-view="outfits"]) #creator-outfit-choices {
+  display: none;
+}
+.creator-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+  align-content: start;
+  gap: 0.4rem;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 2px;
+}
+.creator-choice-grid[hidden] {
+  display: none;
+}
+.creator-choice-tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 16 / 32;
+  padding: 4px;
+  border: 1px solid rgba(var(--fg-rgb), 0.15);
+  border-radius: 6px;
+  background: rgba(var(--fg-rgb), 0.05);
+  cursor: pointer;
+}
+.creator-choice-grid[data-shape="bust"] .creator-choice-tile {
+  aspect-ratio: 16 / 14;
+}
+/* Clothes are shown close up, so the tiles are wider: two or three across instead of four. */
+.creator-choice-grid:is([data-shape="outfit"], [data-shape="top"], [data-shape="bottom"], [data-shape="shoes"], [data-shape="accessory"]) {
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+}
+.creator-choice-grid[data-shape="outfit"] .creator-choice-tile {
+  aspect-ratio: 16 / 24;
+}
+.creator-choice-grid[data-shape="top"] .creator-choice-tile {
+  aspect-ratio: 16 / 14;
+}
+.creator-choice-grid[data-shape="bottom"] .creator-choice-tile {
+  aspect-ratio: 12 / 15;
+}
+.creator-choice-grid[data-shape="shoes"] .creator-choice-tile {
+  aspect-ratio: 10 / 8;
+}
+.creator-choice-grid[data-shape="accessory"] .creator-choice-tile {
+  aspect-ratio: 1;
+}
+.creator-choice-grid[data-shape="face"] .creator-choice-tile {
+  aspect-ratio: 1;
+}
+.creator-choice-tile[hidden] {
+  display: none;
+}
+.creator-choice-tile canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.creator-choice-tile:hover {
+  border-color: rgba(var(--fg-rgb), 0.5);
+}
+.creator-choice-tile:focus-visible {
+  outline: 2px solid rgba(96, 165, 250, 0.9);
+  outline-offset: 1px;
+}
+.creator-choice-tile.active {
+  border-color: rgba(96, 165, 250, 0.9);
+  background: rgba(59, 130, 246, 0.18);
+  box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.9);
+}
+.creator-choice-unmarked {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: 0 0 auto;
+  color: rgba(var(--fg-rgb), 0.7);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+.creator-choice-unmarked[hidden] {
+  display: none;
+}
+
+/* Me tab rows: the name of the skin a part comes from, and its colors. */
+.creator-me-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 7.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgba(var(--fg-rgb), 0.65);
+  font-size: 0.78rem;
+}
+.creator-me-colors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+.creator-me-swatch {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgba(var(--fg-rgb), 0.3);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.creator-me-swatch.active {
+  box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.9);
+}
+.creator-me-swatch:focus-visible,
+.creator-outfit-row:focus-visible {
+  outline: 2px solid rgba(96, 165, 250, 0.9);
+  outline-offset: 1px;
+}
+.creator-me-own-color {
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+.creator-me-natural.active {
+  border-color: rgba(96, 165, 250, 0.9);
+  background: rgba(59, 130, 246, 0.18);
+}
+.creator-me-not-me {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.4rem 0.5rem;
+  border-radius: 6px;
+  background: rgba(234, 179, 8, 0.14);
+}
+.creator-me-not-me[hidden] {
+  display: none;
+}
+.creator-me-next {
+  flex: 0 0 auto;
+}
+
+/* Wardrobe tab: the switch between outfits for Me and whole skins, and what Me wears. */
+.creator-wardrobe-view-panel,
+.creator-outfits-panel {
+  display: none;
+}
+body[data-route="creator"] .creator-wardrobe-view-panel {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.35rem;
+  width: 100%;
+  box-sizing: border-box;
+  background: rgba(var(--panel-rgb), 0.92);
+  border: 1px solid rgba(var(--fg-rgb), 0.15);
+  border-radius: 8px;
+  padding: 0.4rem;
+  box-shadow: 0 4px 16px rgba(var(--shadow-rgb), 0.4);
+}
+.creator-wardrobe-view-btn.active {
+  border-color: rgba(96, 165, 250, 0.9);
+  background: rgba(59, 130, 246, 0.18);
+}
+body[data-route="creator"] .creator-outfits-panel {
+  display: flex;
+  width: 100%;
+  color: var(--text);
+  font-size: 0.85rem;
+}
+body[data-route="creator"] .creator-wardrobe-view-panel.creator-mode-panel-hidden,
+body[data-route="creator"] .creator-outfits-panel.creator-mode-panel-hidden,
+body[data-route="creator"][data-wardrobe-view="skins"] .creator-outfits-panel,
+body[data-route="creator"]:not([data-wardrobe-view="skins"]) #creator-wardrobe-parts-panel,
+body[data-route="creator"]:not([data-wardrobe-view="skins"]) #creator-upper-right-panels-root,
+body[data-route="creator"]:not([data-wardrobe-view="lineup"]):not([data-wardrobe-view="runway"]) #creator-lineup-panel,
+body[data-route="creator"][data-edit-mode="wardrobe"][data-wardrobe-view="lineup"] :is(.creator-outfits-panel, #creator-arm-model-panel, #creator-save-download-panel),
+body[data-route="creator"][data-edit-mode="wardrobe"][data-wardrobe-view="runway"] :is(.creator-outfits-panel, #creator-arm-model-panel, #creator-save-download-panel),
+body[data-route="creator"] .creator-lineup-panel.creator-mode-panel-hidden {
+  display: none !important;
+}
+.creator-outfit-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2rem;
+  padding: 0 0.5rem;
+  border: 1px solid rgba(var(--fg-rgb), 0.15);
+  border-radius: 6px;
+  background: rgba(var(--fg-rgb), 0.05);
+  cursor: pointer;
+  user-select: none;
+}
+.creator-outfit-row-piece {
+  margin-left: 1rem;
+}
+.creator-outfit-row:hover {
+  background: rgba(var(--fg-rgb), 0.1);
+}
+.creator-outfit-row.active {
+  border-color: rgba(96, 165, 250, 0.9);
+  background: rgba(59, 130, 246, 0.18);
+}
+.creator-outfit-title {
+  flex: 0 0 auto;
+  font-weight: 600;
+}
+.creator-outfit-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  color: rgba(var(--fg-rgb), 0.65);
+  font-size: 0.78rem;
+}
+.creator-outfit-off {
+  flex: 0 0 auto;
+  width: 1.4rem;
+  height: 1.4rem;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: rgba(var(--fg-rgb), 0.6);
+  cursor: pointer;
+}
+.creator-outfit-off:hover {
+  background: rgba(var(--fg-rgb), 0.15);
+  color: var(--text);
+}
+.creator-outfit-off[hidden] {
+  display: none;
+}
+
+/* Wardrobe tab, lineup and runway: the slim bar under the stage (src/creator/lineupPanel.ts). */
+.creator-lineup-panel {
+  display: none;
+}
+body[data-route="creator"] .creator-lineup-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  position: absolute;
+  /* Clear of the Home button and the day and night switch in the bottom left corner. */
+  left: 330px;
+  right: 12px;
+  bottom: 12px;
+  color: var(--text);
+  font-size: 0.8rem;
+  z-index: 20;
+  pointer-events: none;
+}
+.creator-stage-picked,
+.creator-stage-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid rgba(var(--fg-rgb), 0.15);
+  border-radius: 14px;
+  background: rgba(var(--panel-rgb), 0.9);
+  box-shadow: 0 4px 16px rgba(var(--shadow-rgb), 0.4);
+  pointer-events: auto;
+}
+.creator-stage-picked {
+  border-color: rgba(96, 165, 250, 0.5);
+}
+.creator-stage-picked[hidden],
+.creator-lineup-panel [hidden] {
+  display: none;
+}
+.creator-lineup-panel .creator-tools-panel-btn {
+  width: auto;
+  padding: 0.3rem 0.6rem;
+  white-space: nowrap;
+}
+.creator-stage-toggle[aria-pressed="true"] {
+  border-color: rgba(96, 165, 250, 0.9);
+  background: rgba(59, 130, 246, 0.18);
+}
+.creator-stage-picked-picture {
+  width: 32px;
+  height: 48px;
+  border-radius: 4px;
+  image-rendering: pixelated;
+}
+.creator-stage-picked-name {
+  max-width: 6rem;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.creator-stage-gap {
+  width: 1px;
+  height: 1.4rem;
+  background: rgba(var(--fg-rgb), 0.2);
+}
+.creator-stage-status {
+  padding: 0 0.3rem;
+  opacity: 0.8;
+  white-space: nowrap;
+}
+.creator-stage-status:empty {
+  display: none;
+}
+.creator-stage-models {
+  padding: 0.25rem 0.3rem;
+  border: 1px solid rgba(var(--fg-rgb), 0.2);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+.creator-stage-picked {
+  min-height: 3.4rem;
+}
+.creator-stage-quick,
+.creator-stage-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+}
+.creator-stage-hint {
+  padding: 0 0.6rem;
+  opacity: 0.75;
+}
+.creator-lineup-panel .creator-stage-big {
+  min-width: 9.5rem;
+  padding: 0.65rem 1.2rem;
+  border-radius: 12px;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+.creator-stage-like[aria-pressed="true"] {
+  border-color: rgba(251, 191, 36, 0.95);
+  background: rgba(251, 191, 36, 0.22);
+}
+.creator-stage-aside:hover {
+  border-color: rgba(248, 113, 113, 0.8);
+}
+.creator-stage-more {
+  position: relative;
+}
+.creator-stage-more > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.creator-stage-more > summary::-webkit-details-marker {
+  display: none;
+}
+.creator-stage-more-list {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.35rem;
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 0.5rem);
+  min-width: 14rem;
+  padding: 0.5rem;
+  border: 1px solid rgba(var(--fg-rgb), 0.15);
+  border-radius: 10px;
+  background: rgba(var(--panel-rgb), 0.97);
+  box-shadow: 0 4px 16px rgba(var(--shadow-rgb), 0.4);
+}
+.creator-stage-more-label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+/* On the stage the left column is only a holder for its panels: the stage behind it (and a heart
+   at the left-most model's shoulder) takes the pointer, not the empty column. */
+body[data-route="creator"][data-edit-mode="wardrobe"]:is([data-wardrobe-view="lineup"], [data-wardrobe-view="runway"]) :is(#creator-left-panels, .creator-lower-left-panels, .creator-main, #creator-panel) {
+  pointer-events: none;
+}
+body[data-route="creator"][data-edit-mode="wardrobe"]:is([data-wardrobe-view="lineup"], [data-wardrobe-view="runway"]) :is(#creator-left-panels, .creator-lower-left-panels, .creator-main, #creator-panel) > :not(.creator-main, .creator-lower-left-panels) {
+  pointer-events: auto;
+}

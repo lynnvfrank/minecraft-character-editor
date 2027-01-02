@@ -11,6 +11,14 @@ const STORAGE_KEY = 'blockygotchi.skinTags.v1';
 const MAX_BROWSER_SKINS = 60;
 const LIBRARY_SKIN = /^\/wardrobe\/skins\/([A-Za-z0-9_.\-]+)\.png$/;
 
+const savedListeners = new Set<(fingerprint: string, map: SkinTagMap) => void>();
+
+/** Notified with a skin's fingerprint and tags whenever tags are saved. */
+export function onSkinTagsSaved(fn: (fingerprint: string, map: SkinTagMap) => void): () => void {
+  savedListeners.add(fn);
+  return () => savedListeners.delete(fn);
+}
+
 export type TagsSource = 'library' | 'browser';
 
 export interface LoadedTags {
@@ -95,6 +103,7 @@ export async function saveSkinTags(
 ): Promise<TagsSource> {
   const file = serializeTags(map, fingerprint, edited, checked);
   writeBrowserStore(fingerprint, file);
+  savedListeners.forEach((fn) => fn(fingerprint, map));
   if (!libraryTagsPath(skinPath)) return 'browser';
   try {
     const res = await fetch(`/api/skin-tags?skin=${encodeURIComponent(skinPath!)}`, {

@@ -158,11 +158,12 @@ export function buildSkinCheckPanel(scope: DisposableScope, deps: SkinCheckDeps)
   }));
   // Picking a wardrobe skin some other way while checking: follow it.
   scope.track(creatorSkinLoadSlice.subscribe((detail) => {
-    if (!isSkinCheckRoute() || busy) return;
-    const i = skins.findIndex((s) => s.path === detail.path);
+    const path = detail.path;
+    if (!isSkinCheckRoute() || busy || !path) return;
+    const i = skins.findIndex((s) => s.path === path);
     if (i < 0 || i === index) return;
     index = i;
-    history.replaceState(history.state, '', `${location.pathname}${location.search}${skinCheckHash(detail.path)}`);
+    history.replaceState(history.state, '', `${location.pathname}${location.search}${skinCheckHash(path)}`);
     render();
   }));
 
